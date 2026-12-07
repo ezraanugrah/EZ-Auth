@@ -156,6 +156,7 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       ref,
       name,
       configVersion: row.configVersion,
+      environment: "development",
       passwordEnabled: true,
       sessionTtl: 7 * 24 * 3600,
       refreshTtl: 30 * 24 * 3600,
@@ -422,6 +423,35 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       expect(await oauthError(afterReplay)).toBe("invalid_grant")
     })
 
+    it("accepts http redirect URIs on loopback hosts for development projects only", async () => {
+      const local = {
+        client_name: "Local app",
+        redirect_uris: ["http://localhost:3000/api/auth/callback/ezauth"],
+        token_endpoint_auth_method: "client_secret_basic" as const,
+      }
+      const registered = await a.createOAuthClient(local)
+      expect(registered.redirect_uris).toEqual(local.redirect_uris)
+      const lan = a.createOAuthClient({ ...local, redirect_uris: ["http://192.168.1.20:3000/cb"] })
+      await expect(lan).rejects.toMatchObject({ statusCode: 400 })
+
+      const production = buildProjectAuth(
+        {
+          db,
+          authUrl: AUTH_URL,
+          masterSecret: "test-master-secret-not-used-anywhere-else",
+          sendEmail: async () => {},
+          loadProject: async () => null,
+        },
+        { ...(projects.get(a.project.ref) as TenantProject), environment: "production" },
+      )
+      await expect(production.createOAuthClient(local)).rejects.toMatchObject({ statusCode: 400 })
+      const secure = await production.createOAuthClient({
+        ...local,
+        redirect_uris: ["https://app.example.test/api/auth/callback/ezauth"],
+      })
+      expect(secure.client_id).toBeTruthy()
+    })
+
     it("completes sign-in with Auth.js against project A", async () => {
       const app = "https://app.example.test"
       const registered = await a.createOAuthClient({
@@ -563,6 +593,7 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
         ref: a.project.ref,
         name: "Alpha",
         configVersion: 1,
+        environment: "development",
         passwordEnabled: true,
         sessionTtl: 3600,
         refreshTtl: 86_400,

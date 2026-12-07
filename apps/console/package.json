@@ -14,6 +14,7 @@
     "@ezauth/crypto": "*",
     "@ezauth/db": "*",
     "@ezauth/email": "*",
+    "@ezauth/tenancy": "*",
     "@ezauth/ui": "*",
     "@vercel/functions": "3.12.1",
     "better-auth": "1.7.29",

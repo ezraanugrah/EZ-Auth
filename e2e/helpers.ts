@@ -53,6 +53,16 @@ export function deleteCreatedDevelopers() {
   test.afterAll(async () => {
     if (!process.env.DATABASE_URL || created.length === 0) return
     const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 })
+    // Their personal teams and projects first (a team with projects cannot be deleted; deleting a project
+    // deletes its applications and identity rows), then the developers.
+    const { rows } = await pool.query<{ id: string }>(
+      `select m.organization_id as id from console.member m join console.user u on u.id = m.user_id
+       where u.email = any($1)`,
+      [created],
+    )
+    const teams = rows.map((row) => row.id)
+    await pool.query(`delete from console.project where organization_id = any($1)`, [teams])
+    await pool.query(`delete from console.organization where id = any($1)`, [teams])
     await pool.query(`delete from console.user where email = any($1)`, [created])
     await pool.end()
   })

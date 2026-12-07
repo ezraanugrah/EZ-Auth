@@ -31,7 +31,7 @@ export function AppShell({ header, sidebar, children }: AppShellProps) {
           {sidebar}
         </aside>
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-8 outline-none sm:px-6 lg:px-8">
-          <div className="mx-auto grid max-w-[1120px] gap-8">{children}</div>
+          <div className="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)] gap-8">{children}</div>
         </main>
       </div>
     </div>

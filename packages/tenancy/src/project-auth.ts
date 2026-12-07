@@ -23,6 +23,8 @@ export interface TenantProject {
   ref: string
   name: string
   configVersion: number
+  /** Development projects also accept http redirect URIs on loopback hosts (localhost, 127.0.0.1, [::1]). */
+  environment: "development" | "production"
   passwordEnabled: boolean
   /** Session lifetime in seconds. */
   sessionTtl: number
@@ -62,6 +64,8 @@ export interface OAuthClientInput {
 }
 
 export const projectBasePath = (ref: string) => `/p/${ref}`
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 function createAuth(options: TenantRuntimeOptions, project: TenantProject, provisioningToken: string) {
   const basePath = projectBasePath(project.ref)
@@ -118,6 +122,11 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
         // End users never manage OAuth clients or resources: without these the plugin lets any signed-in
         // user of the project create, list, update and delete clients.
         clientPrivileges: () => false,
+        // A developer testing locally runs their app on http://localhost. Only development projects accept
+        // http, and only on loopback hosts, where the code never crosses a network (RFC 8252 §8.3). The
+        // provider still requires an exact match, port included. Production projects are https only.
+        allowInsecureRedirectUri: (url) =>
+          project.environment === "development" && LOOPBACK_HOSTS.has(url.hostname),
         resourcePrivileges: () => false,
         // Clients are created by developers in the console, through RFC 7591 protected registration with an
         // initial access token that exists only inside this process (`createOAuthClient` below). Open and

@@ -7,7 +7,9 @@ import { existsSync } from "node:fs"
 import { appendFile, mkdir } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { parseEnv, secretString, z } from "@ezauth/config"
+import { type IdentityDatabase, identityDatabase } from "@ezauth/db"
 import { createSmtpMailer, type Mailer, renderAuthEmail, smtpConfigFromEnv } from "@ezauth/email"
+import { createTenantRuntime, projectLoader, type TenantRuntime } from "@ezauth/tenancy"
 import { attachDatabasePool, waitUntil } from "@vercel/functions"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { headers } from "next/headers"
@@ -92,24 +94,32 @@ export function authConfigured(): boolean {
   return z.object(authEnv).safeParse(process.env).success
 }
 
-let instance: ConsoleAuth | undefined
+let sharedPool: pg.Pool | undefined
 
-export function consoleAuth(): ConsoleAuth {
-  if (instance) return instance
-  loadRootEnv()
-  const env = parseEnv(authEnv)
-  const pool = new pg.Pool({
-    connectionString: env.DATABASE_URL,
+/** One connection pool per server process, shared by sign-in and the console's data. */
+function consolePool(databaseUrl: string): pg.Pool {
+  if (sharedPool) return sharedPool
+  sharedPool = new pg.Pool({
+    connectionString: databaseUrl,
     max: 5,
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
     application_name: "ezauth-console",
   })
   // On Vercel, closes idle connections before a function instance is suspended (no-op elsewhere).
-  attachDatabasePool(pool)
+  attachDatabasePool(sharedPool)
+  return sharedPool
+}
+
+let instance: ConsoleAuth | undefined
+
+export function consoleAuth(): ConsoleAuth {
+  if (instance) return instance
+  loadRootEnv()
+  const env = parseEnv(authEnv)
   const smtp = smtpConfigFromEnv()
   instance = createConsoleAuth({
-    db: drizzle({ client: pool }),
+    db: drizzle({ client: consolePool(env.DATABASE_URL) }),
     baseURL: consoleOrigin(),
     masterSecret: env.EZAUTH_SECRET,
     sendEmail: emailSender(smtp ? createSmtpMailer(smtp) : undefined),
@@ -121,6 +131,39 @@ export function consoleAuth(): ConsoleAuth {
         : undefined,
   })
   return instance
+}
+
+const dataEnv = { ...authEnv, AUTH_URL: z.url({ protocol: /^https?$/ }) }
+
+/** Whether projects can be managed: sign-in is set up and AUTH_URL names the hosted auth app. */
+export function projectsConfigured(): boolean {
+  loadRootEnv()
+  return z.object(dataEnv).safeParse(process.env).success
+}
+
+let data: { db: IdentityDatabase; runtime: TenantRuntime; authUrl: string } | undefined
+
+/**
+ * The console's data access: the database (console tables, and identity tables by project only) and a
+ * tenant runtime that registers applications in projects (ADR 002, finding 4). Issuers live on AUTH_URL.
+ */
+export function consoleData() {
+  if (data) return data
+  loadRootEnv()
+  const env = parseEnv(dataEnv)
+  const db = identityDatabase(consolePool(env.DATABASE_URL))
+  const authUrl = new URL(env.AUTH_URL).origin
+  const runtime = createTenantRuntime({
+    db,
+    authUrl,
+    masterSecret: env.EZAUTH_SECRET,
+    // The console only registers applications; project emails are sent by the hosted auth app.
+    sendEmail: async () => {},
+    loadProject: projectLoader(db),
+    cacheSize: 10,
+  })
+  data = { db, runtime, authUrl }
+  return data
 }
 
 /** Whether GitHub sign-in is configured (the owner's GitHub OAuth app). */

@@ -11,7 +11,7 @@ export interface CopyFieldProps {
 /** A read-only value (an ID, URL or key prefix) in monospace with a copy button. */
 export function CopyField({ label, value, className }: CopyFieldProps) {
   return (
-    <div className={cn("grid gap-1.5", className)}>
+    <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-1.5", className)}>
       <span className="text-sm font-medium text-text">{label}</span>
       <div className="flex h-10 items-center gap-1 rounded-control border border-border bg-surface pl-3">
         <code className="min-w-0 flex-1 truncate font-mono text-sm text-text">{value}</code>

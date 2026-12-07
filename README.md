@@ -2,7 +2,7 @@
 
 **Authentication made easy.**
 
-> **Status: Phase 2 — developer accounts and teams (in progress).** Phases 0 and 1 were approved on 2026-12-07. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Phase 3 — projects and credentials (in progress).** Phases 0 and 1 were approved on 2026-12-07; Phase 2's console sign-in and layout are done, and its Teams and Account settings were deferred by the owner. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Live deployment
 
@@ -10,7 +10,7 @@ A development deployment runs on Vercel (functions in Singapore, Neon PostgreSQL
 
 | App | Link | What works today |
 |---|---|---|
-| Console | **https://ezauth-console.vercel.app** | Developer sign-up, email verification, sign-in, sign-out and password reset, and the console layout: Overview, Projects, Teams and Settings (projects and teams come in the next updates). Verification emails are sent once Gmail SMTP is configured on Vercel; until then a new sign-up cannot finish on the live site. |
+| Console | **https://ezauth-console.vercel.app** | Developer sign-up, email verification, sign-in, sign-out and password reset, and the console layout: Overview, Projects, Teams and Settings. Projects and applications (client ID, client secret shown once, `.env.local` and Auth.js snippets) work once `AUTH_URL` is set on Vercel; teams come later. Verification emails are sent once Gmail SMTP is configured on Vercel; until then a new sign-up cannot finish on the live site. |
 | Hosted auth | **https://ezauth-auth.vercel.app** | Each project's OAuth 2.1 / OpenID Connect endpoints: discovery, JWKS, authorize with PKCE, token, userinfo, refresh-token rotation. Example: the [demo project's discovery document](https://ezauth-auth.vercel.app/p/p_ab1672c5d9c3147c/.well-known/openid-configuration). Hosted sign-in pages come in Phase 4. |
 | Hosted auth (mirror) | https://ez-auth.vercel.app | The same hosted auth app, deployed from a second Vercel project. |
 

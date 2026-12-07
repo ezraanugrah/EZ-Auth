@@ -13,7 +13,9 @@ EZ Auth (*Authentication made easy*) is a hosted, multi-project authentication p
 ## Current state
 
 - **Phase 0 approved on 2026-12-07:** the owner accepted every proposal (decisions D1–D6, D8, D9 in [PRD §10](docs/PRD.md#10-decisions-for-the-owner); D7, the licence, had no proposal and stays open).
-- **Phase 1 approved on 2026-12-07.** The task 1.5 preview gaps were deferred. **Phase 2 is in progress:** 2.1 (console sign-in) is coded and tested locally.
+- **Phase 1 approved on 2026-12-07.** The task 1.5 preview gaps were deferred.
+- **Phase 2:** 2.1 (console sign-in) is live and 2.4 (console shell) is done. The owner deferred 2.2 (Teams) and 2.3 (Account settings) on 2026-12-07.
+- **Phase 3 approved and in progress (2026-12-07).** Projects, applications and the setup page work locally ([ADR 015](docs/adr/015-projects-and-applications.md)). The live console also needs `AUTH_URL` on `ezauth-console`, which the owner must approve. The owner's goal: their own app signs its users in through EZ Auth, which also needs the hosted pages of Phase 4.
 - The owner said they will do the Vercel hosting themselves (2026-12-07), and asked Claude to fix errors when they come up. Changing production secrets or env vars still needs the owner's explicit yes.
 - **Three Vercel projects deploy from `main`:**
   - `ezauth-console`;
