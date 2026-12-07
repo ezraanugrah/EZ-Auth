@@ -159,6 +159,8 @@ export function buildProjectAuth(options: TenantRuntimeOptions, project: TenantP
 
 export type ProjectAuth = ReturnType<typeof buildProjectAuth>
 
+export type TenantRuntime = ReturnType<typeof createTenantRuntime>
+
 /** Resolves a project ref to its auth instance, building it on first use and after settings change. */
 export function createTenantRuntime(options: TenantRuntimeOptions) {
   const cache = new Map<string, ProjectAuth>()

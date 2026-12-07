@@ -10,7 +10,8 @@
 import { Auth, type AuthConfig, customFetch as authjsFetch } from "@auth/core"
 import { newId } from "@ezauth/crypto"
 import { hashPassword } from "@ezauth/crypto/password"
-import { identityDatabase, runMigrations } from "@ezauth/db"
+import { identityDatabase } from "@ezauth/db"
+import { runMigrations } from "@ezauth/db/migrate"
 import { consoleTables } from "@ezauth/db/schema"
 import { eq, inArray } from "drizzle-orm"
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet, jwtVerify } from "jose"
@@ -22,6 +23,7 @@ import {
   createTenantRuntime,
   type EmailMessage,
   type ProjectAuth,
+  projectLoader,
   type TenantProject,
 } from "./index.ts"
 import { projectRateLimitStorage } from "./rate-limit.ts"
@@ -545,6 +547,33 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       expect(await runtime.projectAuth(ref)).toBe(next)
       expect(runtime.size).toBe(2) // A's old version was dropped
       expect(await runtime.projectAuth("p_doesnotexist")).toBeNull()
+    })
+
+    it("loads live projects and their settings from the console schema", async () => {
+      const load = projectLoader(db)
+      expect(await load(a.project.ref)).toBeNull() // no settings row yet
+      await db.insert(consoleTables.projectSettings).values({
+        projectId: a.project.id,
+        methods: { password: true },
+        sessionTtl: 3600,
+        refreshTtl: 86_400,
+      })
+      expect(await load(a.project.ref)).toEqual({
+        id: a.project.id,
+        ref: a.project.ref,
+        name: "Alpha",
+        configVersion: 1,
+        passwordEnabled: true,
+        sessionTtl: 3600,
+        refreshTtl: 86_400,
+      })
+      expect(await load("p_doesnotexist")).toBeNull()
+      expect(await load("not a ref")).toBeNull()
+      const setDeleted = (deletedAt: Date | null) =>
+        db.update(consoleTables.project).set({ deletedAt }).where(eq(consoleTables.project.id, a.project.id))
+      await setDeleted(new Date())
+      expect(await load(a.project.ref)).toBeNull()
+      await setDeleted(null)
     })
 
     it("measures Argon2id and instance start-up", async () => {

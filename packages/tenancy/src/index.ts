@@ -1,3 +1,5 @@
+export { handleProjectRequest } from "./http.ts"
+export { PROJECT_REF, projectLoader } from "./load-project.ts"
 export {
   buildProjectAuth,
   createTenantRuntime,
@@ -6,6 +8,7 @@ export {
   type ProjectAuth,
   projectBasePath,
   type TenantProject,
+  type TenantRuntime,
   type TenantRuntimeOptions,
 } from "./project-auth.ts"
 export { projectRateLimitStorage, type RateLimitStorage } from "./rate-limit.ts"

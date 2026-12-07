@@ -11,14 +11,19 @@
   },
   "dependencies": {
     "@ezauth/config": "*",
+    "@ezauth/db": "*",
+    "@ezauth/tenancy": "*",
     "@ezauth/ui": "*",
+    "@vercel/functions": "3.12.1",
     "geist": "1.9.2",
     "next": "16.5.0",
+    "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
+    "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "postcss": "8.5.34",

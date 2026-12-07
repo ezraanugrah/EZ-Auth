@@ -20,7 +20,8 @@
     "test:e2e": "playwright test",
     "build": "npm run build -w @ezauth/console -w @ezauth/auth",
     "db:generate": "npm run db:generate -w @ezauth/db",
-    "db:migrate": "npm run db:migrate -w @ezauth/db"
+    "db:migrate": "npm run db:migrate -w @ezauth/db",
+    "db:create-project": "npm run db:create-project -w @ezauth/db --"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
