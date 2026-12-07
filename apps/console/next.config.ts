@@ -4,7 +4,7 @@ import type { NextConfig } from "next"
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ["@ezauth/ui", "@ezauth/config", "@ezauth/crypto", "@ezauth/db"],
+  transpilePackages: ["@ezauth/ui", "@ezauth/config", "@ezauth/crypto", "@ezauth/db", "@ezauth/email"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders() }]
   },

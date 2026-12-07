@@ -27,6 +27,11 @@ export interface ConsoleAuthOptions {
   github?: { clientId: string; clientSecret: string }
   /** Rate limits (Security §3.6). On by default in production only, so local runs and tests are not throttled. */
   rateLimit?: boolean
+  /**
+   * Runs emails after the answer is sent (`waitUntil` on Vercel), so that how long the mail server takes
+   * never shows in response times (no account enumeration by timing). Without it, emails are awaited.
+   */
+  backgroundTasks?: (task: Promise<unknown>) => void
 }
 
 /** Cookie name prefix. On HTTPS it gets `__Host-`: Secure, Path=/ and no Domain, so subdomains cannot set it. */
@@ -34,6 +39,9 @@ export const CONSOLE_COOKIE_PREFIX = "ez_console"
 
 const HOUR = 60 * 60
 const DAY = 24 * HOUR
+
+/** How long verification and reset links work. The emails say so. */
+export const EMAIL_LINK_MINUTES = 60
 
 /** Pages of the console app that the auth flows send people to. */
 export const consolePaths = {
@@ -65,7 +73,7 @@ export function createConsoleAuth(options: ConsoleAuthOptions) {
       minPasswordLength: 8,
       maxPasswordLength: 128,
       revokeSessionsOnPasswordReset: true,
-      resetPasswordTokenExpiresIn: HOUR,
+      resetPasswordTokenExpiresIn: EMAIL_LINK_MINUTES * 60,
       password: {
         hash: hashPassword,
         verify: ({ hash, password }) => verifyPassword(hash, password),
@@ -77,7 +85,7 @@ export function createConsoleAuth(options: ConsoleAuthOptions) {
     emailVerification: {
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
-      expiresIn: HOUR,
+      expiresIn: EMAIL_LINK_MINUTES * 60,
       sendVerificationEmail: async ({ user, url }) => {
         await options.sendEmail({ kind: "verify-email", to: user.email, url })
       },
@@ -120,6 +128,7 @@ export function createConsoleAuth(options: ConsoleAuthOptions) {
       cookiePrefix: secure ? `__Host-${CONSOLE_COOKIE_PREFIX}` : CONSOLE_COOKIE_PREFIX,
       defaultCookieAttributes: { secure, path: "/", sameSite: "lax", httpOnly: true },
       database: { generateId: () => newId() },
+      backgroundTasks: options.backgroundTasks ? { handler: options.backgroundTasks } : undefined,
     },
     telemetry: { enabled: false },
   })

@@ -183,6 +183,40 @@ describe.skipIf(!url)("console sign-in", () => {
     expect(resend.status).toBe(200)
   })
 
+  it("sends emails in the background, so answers never wait for the mail server", async () => {
+    const tasks: Promise<unknown>[] = []
+    let deliver = () => {}
+    const delivered = new Promise<void>((resolve) => {
+      deliver = resolve
+    })
+    const slowMail: ConsoleEmail[] = []
+    const background = build({
+      // A mail server that does not answer until the test lets it.
+      sendEmail: async (message) => {
+        await delivered
+        slowMail.push(message)
+      },
+      backgroundTasks: (task) => {
+        tasks.push(task)
+      },
+    })
+    const email = newEmail()
+    const signUp = call(background, "/sign-up/email", {
+      body: { email, password: PASSWORD, name: "Dev", callbackURL: "/verify-email" },
+    })
+    const reset = signUp.then(() =>
+      call(background, "/request-password-reset", { body: { email, redirectTo: "/reset-password" } }),
+    )
+    const answers = await Promise.all([signUp, reset])
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200])
+    expect(slowMail).toEqual([])
+    expect(tasks.length).toBeGreaterThan(0)
+
+    deliver()
+    await Promise.all(tasks)
+    expect(slowMail.map((m) => m.kind)).toContain("verify-email")
+  })
+
   it("resets the password by email and signs out every session", async () => {
     const { email, cookie: first } = await verifiedDeveloper()
     const second = cookiesOf(await call(auth, "/sign-in/email", { body: { email, password: PASSWORD } }))

@@ -38,15 +38,20 @@ async function violations(page: Page) {
   return violations.map((v) => ({ rule: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) }))
 }
 
+// Tests run in parallel workers, and each worker runs afterAll when it finishes: a worker deletes only the
+// developers it created, never those of a test still running in another worker.
+const created: string[] = []
+
 test.afterAll(async () => {
-  if (!process.env.DATABASE_URL) return
+  if (!process.env.DATABASE_URL || created.length === 0) return
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 })
-  await pool.query(`delete from console.user where email like $1`, [`%@${DOMAIN}`])
+  await pool.query(`delete from console.user where email = any($1)`, [created])
   await pool.end()
 })
 
 test("sign up, verify, sign out, sign in and reset the password", async ({ page }) => {
   const email = `dev-${Date.now()}@${DOMAIN}`
+  created.push(email)
   const password = "first passphrase 1"
 
   await page.goto("/")

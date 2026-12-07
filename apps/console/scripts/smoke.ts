@@ -2,10 +2,15 @@
 // before verification, email verification, the session cookie, sign-out and password reset.
 //
 //   CONSOLE_URL=<origin> DATABASE_URL=<same database> EZAUTH_SECRET=<same secret> \
-//     node apps/console/scripts/smoke.ts
+//     [SMOKE_EMAIL=you@gmail.com] node apps/console/scripts/smoke.ts
 //
-// No email provider exists yet, so the links are produced by a local instance of the console's auth (same
-// database and master secret) and opened on the deployment. The developer it creates is deleted at the end.
+// The links are produced by a local instance of the console's auth (same database and master secret) and
+// opened on the deployment, so the test does not depend on reading an inbox. The developer it creates is
+// deleted at the end.
+//
+// When the deployment sends real email (SMTP_* set), its sign-up sends one verification email. Set
+// SMOKE_EMAIL to an inbox you own: the test signs up as you+smoke-<random>@… so that email arrives there
+// instead of bouncing off example.com.
 import { parseEnv, secretString, z } from "@ezauth/config"
 import { randomToken } from "@ezauth/crypto"
 import { drizzle } from "drizzle-orm/node-postgres"
@@ -16,6 +21,7 @@ const env = parseEnv({
   CONSOLE_URL: z.url(),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   EZAUTH_SECRET: secretString,
+  SMOKE_EMAIL: z.email().optional(),
 })
 const origin = new URL(env.CONSOLE_URL).origin
 const secure = origin.startsWith("https://")
@@ -55,7 +61,11 @@ const local = createConsoleAuth({
   },
   rateLimit: false,
 })
-const email = `smoke-${randomToken(6).toLowerCase()}@example.com`
+const tag = `smoke-${randomToken(6).toLowerCase()}`
+const [inbox, inboxDomain] = env.SMOKE_EMAIL?.split("@") ?? []
+const email = (
+  inbox && inboxDomain ? `${inbox.split("+")[0]}+${tag}@${inboxDomain}` : `${tag}@example.com`
+).toLowerCase()
 const password = randomToken(18)
 
 try {

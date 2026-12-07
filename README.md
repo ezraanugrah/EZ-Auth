@@ -49,7 +49,7 @@ sequenceDiagram
 | Auth engine | Better Auth with its OAuth 2.1 / OIDC provider plugin, one isolated instance per project |
 | Database | PostgreSQL with Drizzle ORM (Neon in the cloud, Postgres.app locally) |
 | Hosting | Vercel (Hobby during development) |
-| Email | Resend, behind an interface |
+| Email | SMTP with `nodemailer`: Gmail for now, Resend on the owner's domain later |
 | Quality | Vitest, Playwright, Biome, GitHub Actions |
 
 Details, versions and the reasons for each choice: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

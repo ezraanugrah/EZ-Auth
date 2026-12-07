@@ -93,7 +93,7 @@ From the repository root (npm workspaces):
 
 Add dependencies with exact versions (`.npmrc` has `save-exact=true`): `npm install <pkg>@<version> -w <workspace>`.
 
-Local emails (console verification and reset links) are printed by the dev server and appended to `.ezauth-dev/mail.jsonl` (git-ignored). The Playwright tests read them there.
+Local emails (console verification and reset links) are printed by the dev server and appended to `.ezauth-dev/mail.jsonl` (git-ignored); they are never sent locally. The Playwright tests read them there. In production the console sends over SMTP (`packages/email`, ADR 014: Gmail with an app password until the owner has a domain). When the live console sends real email, run its smoke test with `SMOKE_EMAIL=<an inbox the owner owns>` so its one verification email does not bounce.
 
 ## Development machine (checked 2026-12-07)
 

@@ -13,6 +13,7 @@
     "@ezauth/config": "*",
     "@ezauth/crypto": "*",
     "@ezauth/db": "*",
+    "@ezauth/email": "*",
     "@ezauth/ui": "*",
     "@vercel/functions": "3.12.1",
     "better-auth": "1.7.29",

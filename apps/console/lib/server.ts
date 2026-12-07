@@ -7,11 +7,12 @@ import { existsSync } from "node:fs"
 import { appendFile, mkdir } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { parseEnv, secretString, z } from "@ezauth/config"
-import { attachDatabasePool } from "@vercel/functions"
+import { createSmtpMailer, type Mailer, renderAuthEmail, smtpConfigFromEnv } from "@ezauth/email"
+import { attachDatabasePool, waitUntil } from "@vercel/functions"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { headers } from "next/headers"
 import pg from "pg"
-import { type ConsoleAuth, type ConsoleEmail, createConsoleAuth } from "./auth.ts"
+import { type ConsoleAuth, type ConsoleEmail, createConsoleAuth, EMAIL_LINK_MINUTES } from "./auth.ts"
 
 /**
  * The console's public origin: CONSOLE_URL when set, otherwise the Vercel URL of this deployment (the
@@ -30,15 +31,32 @@ export function consoleOrigin(env: Record<string, string | undefined> = process.
 /** Where development emails are kept (git-ignored), so the end-to-end tests can open the links. */
 export const DEV_MAILBOX = resolve(process.cwd(), "../../.ezauth-dev/mail.jsonl")
 
-async function sendEmail(message: ConsoleEmail) {
-  if (process.env.NODE_ENV !== "production") {
-    console.info(`[email] ${message.kind} for ${message.to}: ${message.url}`)
-    await mkdir(dirname(DEV_MAILBOX), { recursive: true })
-    await appendFile(DEV_MAILBOX, `${JSON.stringify({ ...message, at: new Date().toISOString() })}\n`)
-    return
+/**
+ * How the console sends its emails. Locally (and in tests) they go to the development mailbox and are
+ * never sent. In production they go over SMTP when SMTP_* is set (ADR 014). Links are bearer secrets:
+ * they are never logged in production, and neither are the addresses.
+ */
+function emailSender(mailer: Mailer | undefined) {
+  return async (message: ConsoleEmail) => {
+    if (process.env.NODE_ENV !== "production") {
+      console.info(`[email] ${message.kind} for ${message.to}: ${message.url}`)
+      await mkdir(dirname(DEV_MAILBOX), { recursive: true })
+      await appendFile(DEV_MAILBOX, `${JSON.stringify({ ...message, at: new Date().toISOString() })}\n`)
+      return
+    }
+    if (!mailer) {
+      console.warn(`[email] not sent, SMTP is not configured (${message.kind})`)
+      return
+    }
+    const email = renderAuthEmail({
+      kind: message.kind,
+      productName: "EZ Auth",
+      url: message.url,
+      expiresInMinutes: EMAIL_LINK_MINUTES,
+    })
+    await mailer.send({ to: message.to, ...email })
+    console.info(`[email] sent (${message.kind})`)
   }
-  // No email provider until a domain exists (Resend). Links are bearer secrets: never logged in production.
-  console.warn(`[email] not sent, no provider configured (${message.kind})`)
 }
 
 const authEnv = {
@@ -81,11 +99,14 @@ export function consoleAuth(): ConsoleAuth {
   })
   // On Vercel, closes idle connections before a function instance is suspended (no-op elsewhere).
   attachDatabasePool(pool)
+  const smtp = smtpConfigFromEnv()
   instance = createConsoleAuth({
     db: drizzle({ client: pool }),
     baseURL: consoleOrigin(),
     masterSecret: env.EZAUTH_SECRET,
-    sendEmail,
+    sendEmail: emailSender(smtp ? createSmtpMailer(smtp) : undefined),
+    // Emails are sent after the answer, kept alive by waitUntil on Vercel (outside Vercel they just run).
+    backgroundTasks: waitUntil,
     github:
       env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
         ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET }

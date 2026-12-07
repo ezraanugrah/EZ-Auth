@@ -78,12 +78,13 @@ The profile is in [Architecture §5](ARCHITECTURE.md#5-oauth-21--openid-connect-
 | OAuth client secrets | `identity.oauth_client` | Hashed; shown once at creation or rotation |
 | Management API keys | `console.api_key` | SHA-256 hash of a 256-bit random key; shown once |
 | Developers' GitHub/Google client secrets | `console.social_connection` | Encrypted (JWE); decrypted only inside the auth app when building the project's instance |
-| `DATABASE_URL`, `RESEND_API_KEY`, GitHub OAuth secret of the console | Vercel sensitive env vars | Separate values for Preview and Production; never prefixed `NEXT_PUBLIC_` |
+| `DATABASE_URL`, `SMTP_PASSWORD` (a Gmail app password, ADR 014), GitHub OAuth secret of the console | Vercel sensitive env vars | Separate values for Preview and Production; never prefixed `NEXT_PUBLIC_`. `SMTP_PASSWORD` is set for Production only and can be revoked in the Google account without changing the Gmail password |
 
 Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-current-setup)):
 - `EZAUTH_SECRET` is a sensitive variable with separate values for Production and Preview. All three Production projects (`ezauth-auth`, `ez-auth`, `ezauth-console`) share one value, rotated on 2026-12-07; the only copy outside Vercel is in the owner's macOS Keychain.
 - `DATABASE_URL` comes from the Neon integration. It is a plain variable, shared by every environment. Making it sensitive and giving previews their own database branch is open in task 1.5.
-- `EZAUTH_ENCRYPTION_KEYS` and `RESEND_API_KEY` are not set, because nothing uses them yet.
+- `SMTP_*` (ADR 014) is set by the owner on `ezauth-console`, Production only. The app password never passes through Claude or the repository.
+- `EZAUTH_ENCRYPTION_KEYS` is not set, because nothing uses it yet.
 
 ### 3.5 HTTP security headers (both apps)
 

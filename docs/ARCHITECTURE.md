@@ -36,7 +36,8 @@ flowchart LR
   console --> db[(PostgreSQL<br/>Neon)]
   hosted --> db
   hosted -->|social login| idp[GitHub · Google]
-  hosted -->|verification and reset emails| mail[Resend]
+  hosted -->|verification and reset emails| mail[SMTP<br/>Gmail now, Resend later]
+  console -->|developer verification and reset emails| mail
   console -->|developer sign-in| gh[GitHub OAuth]
 ```
 
@@ -52,7 +53,7 @@ packages/
   db/             Drizzle schema, migrations, connection helper
   tenancy/        Tenant runtime: project config → Better Auth instance, scoped adapter
   crypto/         Thin wrappers over jose and node:crypto (stored-secret encryption, key derivation, token hashing)
-  email/          EmailSender interface; Resend and console implementations; templates
+  email/          SMTP mailer (nodemailer) and the sign-in email templates (ADR 014)
   ui/             Design-system components (shadcn/ui on Radix, Tailwind 4)
   config/         Shared TypeScript, Biome and Vitest config; env validation with zod
   nextjs/         @ezauth/nextjs — SDK for developers' Next.js apps (Phase 5)
@@ -194,9 +195,9 @@ Developers integrate with any OIDC client. The [Roadmap](ROADMAP.md) (Phase 5) a
 
 | Environment | Console and hosted auth | Database | Email |
 |---|---|---|---|
-| Local | `next dev` on the Mac (ports 3000 and 3001) | Postgres.app 18 (`ezauth_dev`, `ezauth_test`) | Printed to the terminal |
-| Preview (every pull request) | Vercel preview deployments | Planned: a Neon branch per preview (free plan: 10 branches per project). For now, the production database (§6.4) | Printed or Resend test mode |
-| Production | Since 2026-12-07, a development deployment on `*.vercel.app` (§6.4). Launch, with the owner's domain, needs the owner | Neon `ezauth-db` main branch, Singapore | None yet: verification links are neither sent nor logged. Later Resend with the owner's domain |
+| Local | `next dev` on the Mac (ports 3000 and 3001) | Postgres.app 18 (`ezauth_dev`, `ezauth_test`) | Printed to the terminal; the console also writes them to `.ezauth-dev/mail.jsonl`. Never sent |
+| Preview (every pull request) | Vercel preview deployments | Planned: a Neon branch per preview (free plan: 10 branches per project). For now, the production database (§6.4) | None: the `SMTP_*` variables are set for Production only |
+| Production | Since 2026-12-07, a development deployment on `*.vercel.app` (§6.4). Launch, with the owner's domain, needs the owner | Neon `ezauth-db` main branch, Singapore | Console: Gmail over SMTP once the owner sets `SMTP_*` ([ADR 014](adr/014-email-over-smtp.md)); links are never logged. Hosted auth: none until task 4.3. Later Resend on the owner's domain, through the same SMTP settings |
 
 ### 6.2 Vercel limitations and how the design handles them
 
@@ -204,7 +205,7 @@ Developers integrate with any OIDC client. The [Roadmap](ROADMAP.md) (Phase 5) a
 |---|---|---|
 | **Hobby plan is for non-commercial, personal use only** | Fine for development; a public product with customers needs **Pro** (paid) | Develop on Hobby; the move to Pro is an owner decision before launch (PRD D4) |
 | Functions are stateless and scale out; instances are reused but not guaranteed | No in-memory sessions, keys or rate-limit counters | All state in Postgres; instance cache is an optimization only |
-| Max function duration 300 s (Hobby) | No long-running work | Auth requests are short; emails and audit writes go to Next.js `after()` |
+| Max function duration 300 s (Hobby) | No long-running work | Auth requests are short. Emails go out after the answer through Better Auth's `backgroundTasks` and `waitUntil` (ADR 014); audit writes will use Next.js `after()` |
 | **Cron jobs run at most once a day on Hobby**, with loose timing | Cleanup can't be minutely | Expiry is always checked when a token or session is read; a daily job only deletes old rows |
 | Database connections from many short-lived functions | Postgres connection exhaustion | Neon's pooled endpoint (PgBouncer) with a small `pg` pool; `attachDatabasePool` on Vercel |
 | `*.vercel.app` cannot have wildcard subdomains; wildcards need the domain on Vercel's nameservers | No `<project>.ez-auth.vercel.app` | Path-based project URLs (`/p/<projectRef>`) until the owner buys a domain |
@@ -230,14 +231,14 @@ Set up on 2026-12-07 at the owner's request, with the owner's Vercel account:
 | Build | `vercel.json` in each app sets `regions: ["sin1"]` and `installCommand: "cd ../.. && npm ci --include=dev"`. The install runs from the workspace root's lockfile and keeps the dev dependencies that `next build` needs, such as TypeScript; the default install left them out |
 | Database | Neon Free `ezauth-db` (Singapore, PostgreSQL 18), added through Vercel's Neon integration. The apps read only `DATABASE_URL`, the pooled endpoint. The integration also adds `DATABASE_URL_UNPOOLED` and many `PG*`, `POSTGRES_*`, `NEON_*` and `AWS_*` variables that EZ Auth does not use. Migrations run from a developer machine against `DATABASE_URL_UNPOOLED` (`npm run db:migrate`), never during a build |
 | Environment of `ezauth-auth` | `EZAUTH_SECRET`: a sensitive variable, with different values for Production and Preview. The Production value is shared with `ez-auth` and `ezauth-console` (rotated on 2026-12-07 with the owner's approval; a copy is in the owner's macOS Keychain as "EZ Auth production EZAUTH_SECRET", for smoke tests). `AUTH_URL`: `https://ezauth-auth.vercel.app` in Production; a preview falls back to its own URL. `DATABASE_URL`: from the integration |
-| Environment of `ezauth-console` (needed since Phase 2.1) | `DATABASE_URL`, and `EZAUTH_SECRET` with the **same value as the hosted auth app** (ADR 013). Optional: `CONSOLE_URL` (defaults to the production URL), and `GITHUB_CLIENT_ID` plus `GITHUB_CLIENT_SECRET` (sensitive) for GitHub sign-in. Until the first two are set, the console's auth pages say "Sign-in is not set up yet". Set on 2026-12-07: Production `EZAUTH_SECRET` (shared) and `DATABASE_URL` (the Neon integration, Production only) |
+| Environment of `ezauth-console` (needed since Phase 2.1) | `DATABASE_URL`, and `EZAUTH_SECRET` with the **same value as the hosted auth app** (ADR 013). Optional: `CONSOLE_URL` (defaults to the production URL); `GITHUB_CLIENT_ID` plus `GITHUB_CLIENT_SECRET` (sensitive) for GitHub sign-in; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (sensitive) and `EMAIL_FROM` for email ([ADR 014](adr/014-email-over-smtp.md)), Production only. Until the first two are set, the console's auth pages say "Sign-in is not set up yet". Set on 2026-12-07: Production `EZAUTH_SECRET` (shared) and `DATABASE_URL` (the Neon integration, Production only) |
 | `ez-auth` | A second project for `apps/auth`, created by the owner on 2026-12-07 (https://ez-auth.vercel.app). It first had no environment variables, so its project routes answered 500 (`Invalid environment: DATABASE_URL, EZAUTH_SECRET`). Since 2026-12-07 it has the shared Production `EZAUTH_SECRET` and the Neon `DATABASE_URL` (Production only). Every app on the shared database needs the same `EZAUTH_SECRET`, because the projects' signing keys are encrypted with secrets derived from it |
 | Demo project | `p_ab1672c5d9c3147c` ("EZ Auth Demo"), which `packages/tenancy/scripts/smoke.ts` uses to check the deployment end to end |
 
 Known gaps, which need the owner in the Vercel and Neon dashboards:
 - **Previews share the production database.** The integration gives Production, Preview and Development the same `DATABASE_URL`. Previews use a different `EZAUTH_SECRET`, so they cannot decrypt the projects' signing keys stored there. The fix is the integration's preview branching, which gives each preview its own Neon branch.
 - **`DATABASE_URL` is a plain variable, not a sensitive one,** because the integration manages it (§6.2 and Security §3.4 expect sensitive variables).
-- **No email provider yet.** End users of the live deployment cannot verify their email until an email provider is set up. Resend needs the owner's domain ([PRD D5](PRD.md#10-decisions-for-the-owner)).
+- **Email.** The console sends over Gmail SMTP once the owner sets the `SMTP_*` variables on `ezauth-console` ([ADR 014](adr/014-email-over-smtp.md)). Until then, developers cannot verify their email on the live site. The hosted auth app sends no email until task 4.3. Resend needs the owner's domain ([PRD D5](PRD.md#10-decisions-for-the-owner)).
 
 ## 7. Technology and versions
 
@@ -260,7 +261,7 @@ Latest on npm on 2026-12-07; Phase 1 pins exact versions in `package-lock.json`.
 | Postgres driver | `pg` | 8.23.1 | Works with Neon's pooled endpoint and local Postgres |
 | Database | PostgreSQL | 18 locally; 17 or 18 on Neon | UUIDv7 generated in the app, so either version works |
 | Validation | `zod` | 4.6.7 | Same major as Better Auth's own dependency |
-| Email | `resend` | 6.42.0 | Behind an `EmailSender` interface |
+| Email | `nodemailer` | 10.6.4 | SMTP with TLS, in `packages/email` (ADR 014). Gmail now; Resend and most providers accept SMTP, so switching changes only environment variables |
 | UI | Tailwind CSS + shadcn/ui (Radix) + Lucide | 4.3.5 + CLI 4.24.1 + `radix-ui` 1.8.3 + 1.88.0 | shadcn copies components into `packages/ui`; nothing to lock in |
 | Tests | Vitest + Playwright | 5.1.2 + 1.65.2 | Playwright uses the Mac's installed Chrome locally (no browser download) |
 | Lint and format | Biome | 2.6.10 | |
@@ -272,6 +273,7 @@ Latest on npm on 2026-12-07; Phase 1 pins exact versions in `package-lock.json`.
 |---|---|---|
 | Vercel Hobby | Non-commercial only; functions up to 300 s; cron once a day | Two projects (console, auth) with preview deployments |
 | Neon Free | 100 projects; 100 CU-hours of compute per project per month; 1 GB storage per project; 10 branches; scales to zero after 5 minutes idle | One Neon project in Singapore; a branch per preview |
+| Gmail SMTP | About 500 recipients a day for a personal account (2,000 with Google Workspace); needs 2-Step Verification and an app password | The console's verification and reset emails until a domain exists (ADR 014) |
 | Resend Free | 3,000 emails a month, 100 a day; needs a verified domain to email anyone but yourself | Verification and reset emails once a domain exists |
 | GitHub | Public repository: Actions minutes, secret scanning and Dependabot are free | CI, dependency updates, secret scanning with push protection |
 | Upstash Redis (optional) | Free tier with a monthly command limit (check their pricing page) | Not used unless needed |
@@ -305,3 +307,4 @@ Each accepted decision gets a file in `docs/adr/` when it is implemented.
 | 011 | Text IDs (UUIDv7 strings) in tables Better Auth writes, uuid IDs in EZ Auth's own tables | Accepted, implemented in Phase 1.3 ([ADR](adr/011-database-identifiers.md)) |
 | 012 | Project rate limits counted in `identity.rate_limit` through Better Auth's `rateLimit.customStorage`, one atomic upsert per request | Accepted in Phase 1.3 (table); implemented in Phase 1.4 (`packages/tenancy/src/rate-limit.ts`) |
 | 013 | Console sign-in: one Better Auth instance, secret derived from `EZAUTH_SECRET`, `__Host-` cookies, GitHub never linked to unverified accounts, `oAuthProxy` deferred | Accepted, implemented in Phase 2.1 ([ADR](adr/013-console-sign-in.md)) |
+| 014 | Email over SMTP with `nodemailer` (Gmail with an app password until the owner has a domain), sent in the background with `waitUntil` | Accepted 2026-12-07, implemented for the console ([ADR](adr/014-email-over-smtp.md)) |

@@ -28,7 +28,7 @@ Developers sign in to the console with email and password, or with GitHub (PRD F
 
   Limits are on in production only, so local runs and tests are not throttled. The tests turn them on explicitly.
 - **Lazy construction.** `apps/console/lib/server.ts` builds the instance on the first request, so `next build` needs no secrets. Until `DATABASE_URL` and `EZAUTH_SECRET` are set, the auth pages say "Sign-in is not set up yet" and `/api/auth/*` answers 503, instead of failing.
-- **Email.** Locally, links are printed and appended to `.ezauth-dev/mail.jsonl` (git-ignored), which the Playwright tests read. Production sends nothing and logs no link until an email provider exists.
+- **Email.** Locally, links are printed and appended to `.ezauth-dev/mail.jsonl` (git-ignored), which the Playwright tests read. Production sends them over SMTP once `SMTP_*` is set, in the background, and never logs a link ([ADR 014](014-email-over-smtp.md)).
 - **Teams.** The organization plugin is not enabled yet; it comes with its authorization tests in task 2.2.
 
 ## Not done here
