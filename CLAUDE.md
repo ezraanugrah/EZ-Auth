@@ -60,7 +60,18 @@ EZ Auth (*Authentication made easy*) is a hosted, multi-project authentication p
 
 ## Commands
 
-None yet. Phase 1 adds them here (install, dev servers for both apps, lint, type-check, tests, build, database migrations).
+From the repository root (npm workspaces):
+
+| Command | What it does |
+|---|---|
+| `npm ci` | Install exact versions from `package-lock.json` |
+| `npm run dev:console` / `npm run dev:auth` | Console on http://localhost:3000, hosted auth on http://localhost:3001 |
+| `npm run lint` / `npm run format` | Biome check / fix (Markdown is excluded: Biome would re-pad every table) |
+| `npm run typecheck` | `tsc --noEmit` in every workspace (TypeScript 7) |
+| `npm test` | Vitest, all packages |
+| `npm run build` | `next build` of both apps |
+
+Add dependencies with exact versions (`.npmrc` has `save-exact=true`): `npm install <pkg>@<version> -w <workspace>`.
 
 ## Development machine (checked 2026-12-07)
 

@@ -225,7 +225,7 @@ Latest on npm on 2026-12-07; Phase 1 pins exact versions in `package-lock.json`.
 | Runtime | Node.js LTS | 26.x (Mac: 26.14.0) | Vercel's default runtime is 26.x; Next.js 16 needs ≥ 20.9 |
 | Package manager | npm workspaces | 11.21 | Already installed; no corepack (removed from Node 25+) |
 | Framework | Next.js (App Router) + React | 16.5.0 + 19.3.1 | Better Auth peer range `next ^14 \|\| ^15 \|\| ^16`, `react ^18 \|\| ^19` |
-| Language | TypeScript | 7.0.2, or 6.0.3 | TypeScript 7 is the new native compiler. If `next build` type-checking does not work with it, Phase 1 pins 6.0.3 |
+| Language | TypeScript | 7.0.2 | Checked in Phase 1.1: `tsc` and `next build` both type-check with it and fail on type errors |
 | Auth framework | `better-auth` | 1.7.29 (1.8 in beta) | Includes Kysely and Drizzle adapters; telemetry turned off explicitly |
 | OIDC provider | `@better-auth/oauth-provider` | 1.7.29 | Same release train as `better-auth` |
 | Passkeys (Phase 7) | `@better-auth/passkey` | 1.7.29 | Uses SimpleWebAuthn |
