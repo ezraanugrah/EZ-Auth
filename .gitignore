@@ -1,0 +1,24 @@
+# Dependencies and builds
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets: never commit (the repository is public)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Local tooling
+.vercel/
+.DS_Store
+playwright-report/
+test-results/
+*.dump
+*.sql.gz

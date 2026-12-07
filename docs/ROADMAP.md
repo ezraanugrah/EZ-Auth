@@ -1,0 +1,135 @@
+# EZ Auth — Roadmap
+
+**Status:** Phase 0 approved on 2026-12-07 (the owner accepted every proposal). **Phase 1 in progress.**
+
+Related: [PRD](PRD.md) (requirement IDs) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
+
+## How we work
+
+- One phase at a time. Each phase starts only after the owner approves the previous one.
+- Every task has acceptance criteria before work starts. A task is done when:
+  - its tests pass locally and in CI,
+  - its criteria are checked (with evidence when a deployment, a browser or email is involved),
+  - its docs are updated.
+- Anything that costs money, creates an account or changes a cloud setting waits for the owner.
+- Security tasks are part of each phase, not saved for the end. Phase 7 hardens what is already there.
+
+```mermaid
+flowchart LR
+  P0[0 Planning] --> P1[1 Foundations + spike]
+  P1 --> P2[2 Developer accounts]
+  P2 --> P3[3 Projects + credentials]
+  P3 --> P4[4 Hosted auth + OIDC]
+  P4 --> P5[5 Next.js integration]
+  P5 --> P6[6 User management + API]
+  P6 --> P7[7 Security hardening]
+  P7 --> P8[8 Launch readiness]
+```
+
+Sizes are rough (S ≈ a few days, M ≈ 1–2 weeks, L ≈ 2–3 weeks of focused work).
+
+## Phase 0 — Planning (S) ✅ approved 2026-12-07
+
+| Task | Acceptance criteria |
+|---|---|
+| 0.1 Inspect the repository | Done: `ezraanugrah/EZ-Auth.` was public and empty (created 2026-12-07); cloned to the Mac, then renamed `EZ-Auth` (D9) |
+| 0.2 Documentation | README, CLAUDE.md, PRD, Architecture, Security, Database, Roadmap and Design System written |
+| 0.3 Evaluation | Architecture, dependency compatibility, database, auth engine and Vercel limits evaluated, with alternatives and risks |
+| 0.4 Owner approval | Done 2026-12-07: "Setuju semua usulan" — every proposal in [PRD §10](PRD.md#10-decisions-for-the-owner) accepted; the licence (D7) stays open |
+
+## Phase 1 — Foundations and the tenancy spike (M)
+
+| Task | Acceptance criteria |
+|---|---|
+| 1.1 Monorepo | `apps/console`, `apps/auth`, `packages/*` per [Architecture §3](ARCHITECTURE.md#3-components). TypeScript strict; Biome; Vitest. Exact versions in the lockfile (TypeScript 7 or 6 decided by whether `next build` type-checks). `.gitignore` and `.env.example`; env validated with zod at start-up |
+| 1.2 CI | GitHub Actions: lint, type-check, tests against a PostgreSQL 18 service, build of both apps, `npm audit`. Actions pinned to SHAs, read-only token. Dependabot for npm and actions. Green on the first push |
+| 1.3 Database package | Drizzle schema for `console` and `identity` ([Database](DATABASE.md)); migrations apply to an empty local database; composite keys present |
+| 1.4 **Spike: tenant runtime** | All five go/no-go criteria of [Architecture §4.6](ARCHITECTURE.md#46-phase-1-spike-gono-go) pass with evidence. Otherwise the fallback is chosen and recorded. ADR 002 written either way |
+| 1.5 Cloud setup (owner) | The owner creates or connects Vercel (two Hobby projects, region `sin1`) and Neon Free (Singapore). Preview deployments of both apps build from pull requests. Secrets only in Vercel's sensitive env vars |
+| 1.6 Design system base | Tokens, fonts and the core components of the [Design System](DESIGN_SYSTEM.md) in `packages/ui`, light and dark, with a catalog page in the console (development only) |
+
+## Phase 2 — Developer accounts and teams (M)
+
+Requirements: FR-DEV-01…04.
+
+| Task | Acceptance criteria |
+|---|---|
+| 2.1 Console sign-in | GitHub sign-in works on local and preview (via `oAuthProxy`); email + password with verification and reset (emails printed locally); sessions in `console.session` |
+| 2.2 Teams | Create team, invite by email, accept, change role, remove; every action checks the role in the database and has authorization tests |
+| 2.3 Account settings | Sessions list with revoke; sign out everywhere; delete account (blocked while sole owner of a team) |
+| 2.4 Console shell | Sidebar layout, empty states, light/dark, responsive; accessibility checked with axe in Playwright |
+
+## Phase 3 — Projects and credentials (M)
+
+Requirements: FR-PRJ-01…08, FR-AUD-01 (events recorded).
+
+| Task | Acceptance criteria |
+|---|---|
+| 3.1 Projects | Create, rename, soft-delete and restore; immutable `ref`; environment label; only team admins and owners can delete |
+| 3.2 Sign-in methods and branding | Toggle methods; enter GitHub/Google credentials (encrypted, never returned to the browser); logo URL, color and theme; preview of the hosted page |
+| 3.3 Applications | Register web, SPA and native applications; redirect URIs validated (exact, HTTPS except localhost on development projects); client secret shown once; rotate secret |
+| 3.4 API keys | Create (shown once), list by prefix and last four, revoke; hashed at rest |
+| 3.5 Setup page | Issuer, discovery URL, client ID and copy-ready snippets for `.env`, Auth.js and `@ezauth/nextjs` |
+| 3.6 Audit events | Every change above writes an audit event without secrets; tests check it |
+
+## Phase 4 — Hosted authentication and OIDC (L)
+
+Requirements: FR-AUTH-01…09, FR-OIDC-01…05.
+
+| Task | Acceptance criteria |
+|---|---|
+| 4.1 Tenant runtime in production code | Instances built per project from settings, cached by config version; the isolation suite runs in CI |
+| 4.2 Hosted pages | Sign-up, sign-in, forgot/reset password, verify email, magic link and consent pages, branded per project, responsive, WCAG 2.2 AA |
+| 4.3 Email | `EmailSender` with Resend (needs the owner's domain, D5) and a terminal sender for local use; templates in plain text and HTML |
+| 4.4 Social login | GitHub and Google with the project's own credentials; account linking only with a verified provider email |
+| 4.5 OIDC endpoints | Discovery, JWKS, authorize (PKCE required), token, refresh rotation with reuse detection, userinfo, revoke, introspect, end session; RS256 per project |
+| 4.6 Interoperability | `openid-client` and Auth.js complete the flow against a preview deployment; tokens from project A are refused by project B (evidence) |
+
+## Phase 5 — Next.js integration (M)
+
+Requirements: FR-INT-01…03.
+
+| Task | Acceptance criteria |
+|---|---|
+| 5.1 `@ezauth/nextjs` | Route handlers (sign-in, callback, sign-out), `auth()` for server components and route handlers, `proxy.ts` helper, encrypted cookie (jose), token refresh; unit tests |
+| 5.2 Example app | `examples/nextjs-app` signs in through a project with password and GitHub; Playwright test runs in CI against a local stack |
+| 5.3 Guides | Setup in under 10 minutes measured on a fresh Next.js app; guides for Auth.js, Better Auth `genericOAuth` and `openid-client` |
+| 5.4 Package release (owner) | Publishing to npm needs an npm account and the owner's approval; until then the example uses the workspace package |
+
+## Phase 6 — User management and Management API (M)
+
+Requirements: FR-USR-01…05, FR-AUD-01.
+
+| Task | Acceptance criteria |
+|---|---|
+| 6.1 Users in the console | List with search and paging, user detail, sessions, revoke, ban, delete, resend verification |
+| 6.2 Management API | `/api/v1` with secret keys; the same operations; OpenAPI document generated from zod and checked in tests; rate limited |
+| 6.3 Export | CSV/JSON export without password hashes, recorded in the audit log |
+| 6.4 Audit log UI | Filter by project, actor, action and date |
+
+## Phase 7 — Security hardening (M)
+
+Requirements: FR-DEV-05, FR-AUTH-10, FR-PRJ-09.
+
+| Task | Acceptance criteria |
+|---|---|
+| 7.1 MFA | TOTP and passkeys for developers and (per project setting) end users |
+| 7.2 Abuse protection | Cloudflare Turnstile on suspicious traffic; breached-password check; rate limits tuned with load tests |
+| 7.3 Key rotation | Project signing keys and the stored-secret encryption key rotate without breaking existing tokens |
+| 7.4 Database roles | Separate roles for the console and auth apps with least privilege; row-level security reconsidered |
+| 7.5 Conformance | OpenID Foundation conformance suite, Basic OP profile, passes against a test project (results recorded) |
+| 7.6 Review | Threat model and headers reviewed; dependency audit; findings fixed or recorded |
+
+## Phase 8 — Launch readiness (M, needs the owner's approvals)
+
+| Task | Acceptance criteria |
+|---|---|
+| 8.1 Domain and URLs | Own domain on Vercel DNS: console, wildcard hosted-auth subdomains, email domain verified |
+| 8.2 Plans | Vercel Pro (commercial use), Neon plan with longer restore history, Resend plan as needed |
+| 8.3 Operations | Error monitoring, uptime checks, backup and restore rehearsal, incident runbook |
+| 8.4 Legal and docs | Privacy policy, terms, documentation site, security policy live |
+| 8.5 Custom domains per project | Optional: `auth.customer.com` through Vercel's Domains API |
+
+## Later
+
+Webhooks, user import, organizations for end users (B2B), SAML/enterprise SSO, back-channel logout, client credentials, end-user self-service page, more social providers, more languages, self-hosting guide.

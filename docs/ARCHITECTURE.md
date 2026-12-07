@@ -1,0 +1,280 @@
+# EZ Auth — Architecture
+
+**Status:** approved by the owner on 2026-12-07. Versions were checked on the npm registry on 2026-12-07 and are checked again when Phase 1 pins them.
+
+Related: [PRD](PRD.md) · [Security](SECURITY.md) · [Database](DATABASE.md) · [Roadmap](ROADMAP.md) · [Design System](DESIGN_SYSTEM.md)
+
+## 1. Summary
+
+EZ Auth is a hosted identity provider for developers' apps.
+
+- **Developers** sign in to the **console** and create **projects**. A project is one product with its own end users, settings, signing keys and credentials.
+- **End users** of a project sign up and sign in on EZ Auth's **hosted pages**.
+- The developer's app receives them through **standard OAuth 2.1 / OpenID Connect**. Any OIDC client works: our Next.js SDK, Auth.js, Better Auth's generic OAuth plugin, `openid-client`, or another language.
+
+Built from maintained libraries, never from scratch:
+
+| Concern | Library | Why |
+|---|---|---|
+| End-user and developer authentication (passwords, email verification, social login, sessions, MFA later) | **Better Auth** 1.7 (MIT) | The most active TypeScript auth framework; first-class Next.js support; plugins for everything below |
+| OAuth 2.1 / OIDC provider (authorize, token, userinfo, discovery, JWKS, consent, logout) | **`@better-auth/oauth-provider`** 1.7 with Better Auth's JWT plugin | Implements OAuth 2.1, OIDC Core and RFC 8414; PKCE (S256) required by default; hashed client secrets |
+| Password hashing | **`@node-rs/argon2`** (Argon2id) | OWASP's first choice; prebuilt binaries for Vercel's Linux |
+| JWT/JWE in our own code (stored-secret encryption, SDK) | **`jose`** | Standard formats, maintained by the author of the certified `oidc-provider` |
+| OIDC client in the SDK and tests | **`openid-client`** 6 | Certified relying-party library from the same author |
+| Database | **PostgreSQL** (Neon in the cloud, Postgres.app locally) with **Drizzle ORM** | Plain Postgres, no lock-in; Drizzle is light on serverless and supported by Better Auth |
+
+The hard part is **isolating every project's users**, so the same email can exist in two projects as two different people. Better Auth assumes one user pool per app. EZ Auth adds a **tenant runtime** around it (§4): one Better Auth instance per project, built from that project's settings, whose database access is forced into the project's rows. Phase 1 starts with a spike that proves this or switches to the fallback (§4.6).
+
+## 2. Context
+
+```mermaid
+flowchart LR
+  dev[Developer] -->|manages projects| console[EZ Auth Console<br/>apps/console]
+  user[End user] -->|signs in| hosted[EZ Auth hosted pages + OIDC<br/>apps/auth]
+  app[Developer's Next.js app] -->|OIDC: authorize, token, JWKS| hosted
+  app -->|Management API, secret key| console
+  console --> db[(PostgreSQL<br/>Neon)]
+  hosted --> db
+  hosted -->|social login| idp[GitHub · Google]
+  hosted -->|verification and reset emails| mail[Resend]
+  console -->|developer sign-in| gh[GitHub OAuth]
+```
+
+## 3. Components
+
+The repository is an **npm workspaces monorepo** (npm 11 ships with Node; pnpm or Turborepo would be an extra install).
+
+```
+apps/
+  console/        Next.js app: landing page, developer console, Management API (/api/v1)
+  auth/           Next.js app: hosted sign-in pages and each project's OIDC endpoints
+packages/
+  db/             Drizzle schema, migrations, connection helper
+  tenancy/        Tenant runtime: project config → Better Auth instance, scoped adapter
+  crypto/         Thin wrappers over jose and node:crypto (stored-secret encryption, key derivation, token hashing)
+  email/          EmailSender interface; Resend and console implementations; templates
+  ui/             Design-system components (shadcn/ui on Radix, Tailwind 4)
+  config/         Shared TypeScript, Biome and Vitest config; env validation with zod
+  nextjs/         @ezauth/nextjs — SDK for developers' Next.js apps (Phase 5)
+examples/
+  nextjs-app/     A Next.js app that signs in through EZ Auth; used by the end-to-end tests
+```
+
+### 3.1 Two apps on two origins
+
+The console and the hosted pages are separate Next.js apps, deployed as two Vercel projects, on two origins (`ez-auth-console.vercel.app` and `ez-auth-id.vercel.app` until the owner buys a domain).
+
+- An XSS bug on a hosted sign-in page must not be able to act with a developer's console session. Separate origins keep the cookies and same-origin requests apart.
+- Each app gets its own strict Content Security Policy. Hosted pages load no third-party scripts; the one planned exception is Cloudflare Turnstile (Phase 7), loaded only when a CAPTCHA is needed.
+- Both apps share packages and one database. Separate database roles per app come in the hardening phase (Roadmap Phase 7).
+
+### 3.2 Console (`apps/console`)
+
+- Developer sign-in with a regular **Better Auth** instance: GitHub (the target audience) and email + password.
+- Better Auth's **organization** plugin for teams (owner, admin, member) and invitations.
+- Projects, applications (OAuth clients), social connections, API keys, end-user management, audit log.
+- **Management API** at `/api/v1`, authenticated with a project's secret API key, for developers' backends (list and manage users). Described by an OpenAPI file generated from zod schemas.
+
+### 3.3 Hosted auth (`apps/auth`)
+
+Everything is under the project's path until custom domains exist (§6.3):
+
+| Path (provisional, fixed in the spike) | What |
+|---|---|
+| `/p/<projectRef>/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password`, `/verify-email`, `/consent` | Hosted pages, themed with the project's logo and color |
+| `/p/<projectRef>/api/auth/*` | That project's Better Auth API: email/password, social callbacks, sessions |
+| `/p/<projectRef>/api/auth/oauth2/*` | OAuth 2.1 / OIDC: authorize, token, userinfo, revoke, introspect, end session |
+| `<issuer>/.well-known/openid-configuration`, JWKS | Discovery and the project's public signing keys |
+
+`projectRef` is an immutable public ID (for example `p_8f3kq2m7x9`), never the renameable slug, because the issuer URL must never change.
+
+## 4. Tenant runtime (per-project isolation)
+
+### 4.1 Model
+
+| Decision | Choice |
+|---|---|
+| Isolation unit | The **project**. Development and production are two projects in the MVP (an `environment` label marks which), like Clerk's two instances |
+| User pool | Per project. Same email in two projects = two users, two passwords, two sessions. Deleting one leaves the other |
+| Issuer and keys | Per project: own issuer URL, own RS256 signing keys and JWKS |
+| Social login | Per project, with the developer's own GitHub/Google OAuth app credentials (stored encrypted) |
+| Storage | Shared tables with a `project_id` column on every row (§4.3) |
+
+### 4.2 Building a project's auth instance
+
+```ts
+// packages/tenancy — sketch, not final code
+export async function projectAuth(projectRef: string) {
+  const project = await loadProjectConfig(projectRef)        // one indexed query, includes configVersion
+  return cache.getOrCreate(`${project.id}:${project.configVersion}`, () =>
+    betterAuth({
+      baseURL: issuerBaseUrl(project),                         // per-project URL
+      secret: deriveProjectSecret(project.id),                 // HKDF from EZAUTH_SECRET (node:crypto)
+      database: scopedAdapter(drizzleAdapter(db, { provider: "pg", schema: identityTables }), project.id),
+      emailAndPassword: { enabled: project.methods.password, requireEmailVerification: true,
+                          password: { hash: argon2id.hash, verify: argon2id.verify } },
+      socialProviders: decryptSocialConnections(project),      // developer's own credentials
+      plugins: [tenancyPlugin(), jwt({ jwks: { keyPairConfig: { alg: "RS256" } } }), oauthProvider({ /* §5 */ })],
+      rateLimit: { enabled: true, storage: "database" },
+      advanced: { cookiePrefix: `ez_${project.ref}`, database: { generateId: uuidv7 } },
+      telemetry: { enabled: false },
+    }),
+  )
+}
+```
+
+- **Cache:** an LRU of built instances per warm function (Vercel's Fluid compute reuses instances). Editing a project's settings bumps `configVersion`, so the next request builds a fresh instance. Nothing depends on the cache for correctness.
+- **Secrets:** each project's Better Auth secret is derived with HKDF from one master secret. Cookies and encrypted keys of one project mean nothing to another.
+
+### 4.3 Scoped database access
+
+Isolation is enforced twice:
+
+1. **In the adapter.** `scopedAdapter` wraps Better Auth's Drizzle adapter. Every `create` gets `projectId`; every `findOne`, `findMany`, `update`, `delete` and `count` gets `projectId = <project>` added to its `where`. A small `tenancyPlugin` declares `projectId` on every Better Auth model, so Better Auth and its plugins carry the field.
+2. **In PostgreSQL.** Every identity table has `project_id NOT NULL`. Uniqueness is per project (`UNIQUE (project_id, email)`), and child rows point at parents with **composite foreign keys** (`(project_id, user_id) → user(project_id, id)`). A row of project A can never reference a row of project B, even if code were wrong. See [Database §4](DATABASE.md#4-tenant-isolation-in-the-schema).
+
+A test runs every flow (sign-up, sign-in, social, reset, OAuth, logout) for two projects that share an email and asserts that every adapter call carried the right `projectId`.
+
+### 4.4 Why not the alternatives
+
+| Alternative | Why not (now) |
+|---|---|
+| **One Better Auth instance, one global user pool** | Simplest, but one person = one account across every customer's app. Different products can't keep separate users, settings or social credentials, and deleting a user in one app deletes them everywhere. That is "Sign in with X", not Clerk/Auth0. Kept as owner decision D1 in the [PRD](PRD.md#10-decisions-for-the-owner) |
+| **A Postgres schema per project** | Strong isolation, but creating a project runs DDL at runtime (the app needs schema-creation rights), and every migration runs N times. Kept for a later "dedicated database" option for large customers |
+| **panva `oidc-provider` alone** | OpenID Certified™ protocol layer, but sign-up, sign-in, reset, email verification, social login, account linking and MFA would all be ours to write. More custom security code is more risk. It is Koa-based and fits Next.js route handlers poorly. It is the fallback's protocol layer (§4.6) |
+| **Self-hosted Zitadel, Keycloak, Ory or Logto** | Mature multi-tenant IdPs, but they need an always-on server and container hosting, not free-tier Vercel. A product built on them is mostly configuration of someone else's server |
+| **Auth.js (NextAuth)** | A relying-party library, not a provider. Since September 2025 it is maintained by the Better Auth team for security fixes, and new projects are pointed to Better Auth. It stays a supported way for developers to *consume* EZ Auth |
+
+### 4.5 Risks of the chosen approach
+
+| Risk | Mitigation |
+|---|---|
+| Better Auth is not designed for per-request instances or project-scoped adapters | Phase 1 spike with go/no-go criteria (§4.6); the adapter is Better Auth's public extension point; upgrades re-run the isolation test |
+| `@better-auth/oauth-provider` is younger than `oidc-provider` and not OpenID Certified | Run the OpenID Foundation's conformance suite (Basic OP profile) in Phase 7 and fix or report gaps |
+| Better Auth was acquired by Vercel (July 2026) | It stays MIT-licensed; a fork is possible; our data model and our customers' integrations (standard OIDC) do not depend on it |
+| Instance build cost on cold starts | Measured in the spike; target under 50 ms per project build, cached afterwards |
+| Better Auth 1.8 is in beta with renamed options | Pin 1.7 exactly; upgrade deliberately with the isolation and OIDC test suites |
+
+### 4.6 Phase 1 spike: go/no-go
+
+The spike passes when all of these hold, with evidence:
+
+1. Two projects, one email: separate sign-ups, passwords, sessions and deletion.
+2. Every adapter call in every flow carries the right `projectId` (instrumented test), and the database refuses cross-project references.
+3. Each project serves its own discovery document and JWKS. `openid-client` and Auth.js both complete authorization code + PKCE against project A. The ID token verifies only with A's keys, and refresh works.
+4. A token or session from project A is refused by project B.
+5. It runs on a Vercel preview deployment (Node runtime) with Argon2id, with instance build time measured.
+
+**Fallback if it fails:** `oidc-provider` (one Provider per project issuer, created lazily and cached) as the protocol layer. Better Auth, with the same scoped adapter, still handles the hosted sign-in pages and the end-user session that the provider's interactions use. Only the OAuth endpoints change; the database design and the UI stay.
+
+## 5. OAuth 2.1 / OpenID Connect profile
+
+| Item | Choice | Reason |
+|---|---|---|
+| Grants | `authorization_code` with **PKCE S256 required**, `refresh_token`; `client_credentials` later for machine apps | OAuth 2.1; no implicit grant, no password grant |
+| Client types | Confidential web apps (`client_secret_basic` or `client_secret_post`); public SPAs and native apps (PKCE, no secret) | Covers Next.js server apps and SPAs |
+| Redirect URIs | Exact string match, registered per application; `http://localhost` allowed only on development projects | Prevents open redirects and code theft |
+| ID token | JWT signed **RS256** (per-project key) | OIDC requires RS256 support for interoperability; ES256/EdDSA can be offered later |
+| Access token | JWT for an API audience, else opaque; 15 minutes by default | Resource servers verify JWTs with the JWKS |
+| Refresh token | Opaque, rotated on every use, 30 days by default; reuse of an old one revokes the family | Limits stolen-token damage |
+| Scopes | `openid`, `profile`, `email`, `offline_access` | Standard claims only in the MVP |
+| Subject (`sub`) | Public (the project's user ID); pairwise available later | Developers expect a stable user ID |
+| Consent | Skipped for the project's own first-party applications; shown for third-party ones | The developer already owns the relationship with its users |
+| Logout | RP-initiated logout (`end_session_endpoint`); back-channel logout later | Standard for web apps |
+| Dynamic client registration | Off | Clients are created in the console only |
+
+Developers integrate with any OIDC client. The [Roadmap](ROADMAP.md) (Phase 5) adds `@ezauth/nextjs`, a thin SDK on `openid-client` with an encrypted session cookie (jose), route handlers and a `proxy.ts` helper for Next.js 16.
+
+## 6. Deployment on Vercel
+
+### 6.1 Environments
+
+| Environment | Console and hosted auth | Database | Email |
+|---|---|---|---|
+| Local | `next dev` on the Mac (ports 3000 and 3001) | Postgres.app 18 (`ezauth_dev`, `ezauth_test`) | Printed to the terminal |
+| Preview (every pull request) | Vercel preview deployments | Neon branch per preview (free plan: 10 branches per project) | Printed or Resend test mode |
+| Production (after the owner approves a launch) | Vercel production, own domain | Neon main branch, Singapore | Resend with the owner's domain |
+
+### 6.2 Vercel limitations and how the design handles them
+
+| Limitation (checked 2026-12-07 in Vercel's docs) | Effect on EZ Auth | Design response |
+|---|---|---|
+| **Hobby plan is for non-commercial, personal use only** | Fine for development; a public product with customers needs **Pro** (paid) | Develop on Hobby; the move to Pro is an owner decision before launch (PRD D4) |
+| Functions are stateless and scale out; instances are reused but not guaranteed | No in-memory sessions, keys or rate-limit counters | All state in Postgres; instance cache is an optimization only |
+| Max function duration 300 s (Hobby) | No long-running work | Auth requests are short; emails and audit writes go to Next.js `after()` |
+| **Cron jobs run at most once a day on Hobby**, with loose timing | Cleanup can't be minutely | Expiry is always checked when a token or session is read; a daily job only deletes old rows |
+| Database connections from many short-lived functions | Postgres connection exhaustion | Neon's pooled endpoint (PgBouncer) with a small `pg` pool; `attachDatabasePool` on Vercel |
+| `*.vercel.app` cannot have wildcard subdomains; wildcards need the domain on Vercel's nameservers | No `<project>.ez-auth.vercel.app` | Path-based project URLs (`/p/<projectRef>`) until the owner buys a domain |
+| Preview deployments get new URLs; a GitHub OAuth app accepts one callback URL; Deployment Protection blocks outside callers | Social login and OIDC callbacks break on previews | Better Auth's `oAuthProxy` plugin through a stable URL; protection bypass only for auth routes on previews |
+| Runtime logs are kept only briefly on Hobby | Logs can't be the audit trail | Security and audit events are stored in Postgres |
+| Native modules work only in the Node.js runtime, not Edge | Argon2id needs Node | All auth routes and `proxy.ts` run on Node.js (the default in Next.js 16) |
+| Function region defaults to Washington, D.C. (`iad1`) | Latency to a Singapore database | Set the function region to `sin1`, next to Neon's Singapore region |
+| Environment variables are per environment, up to 64 KB in total | Secrets must not leak into the browser or previews | Sensitive env vars, separate values for Preview and Production, never `NEXT_PUBLIC_` for secrets |
+
+### 6.3 Domains (later, needs the owner)
+
+- **Own domain** (for example `ezauth.dev`, about USD 10–20 a year): console at `console.<domain>`, hosted auth at `<projectRef>.auth.<domain>` with a wildcard on Vercel DNS, email from `mail.<domain>`.
+- **Custom domains per project** (`auth.customer.com`, CNAME to EZ Auth) through Vercel's Domains API. The number of domains per Vercel project depends on the plan; this is checked before that phase.
+
+## 7. Technology and versions
+
+Latest on npm on 2026-12-07; Phase 1 pins exact versions in `package-lock.json`.
+
+| Area | Choice | Version | Compatibility notes |
+|---|---|---|---|
+| Runtime | Node.js LTS | 26.x (Mac: 26.14.0) | Vercel's default runtime is 26.x; Next.js 16 needs ≥ 20.9 |
+| Package manager | npm workspaces | 11.21 | Already installed; no corepack (removed from Node 25+) |
+| Framework | Next.js (App Router) + React | 16.5.0 + 19.3.1 | Better Auth peer range `next ^14 \|\| ^15 \|\| ^16`, `react ^18 \|\| ^19` |
+| Language | TypeScript | 7.0.2, or 6.0.3 | TypeScript 7 is the new native compiler. If `next build` type-checking does not work with it, Phase 1 pins 6.0.3 |
+| Auth framework | `better-auth` | 1.7.29 (1.8 in beta) | Includes Kysely and Drizzle adapters; telemetry turned off explicitly |
+| OIDC provider | `@better-auth/oauth-provider` | 1.7.29 | Same release train as `better-auth` |
+| Passkeys (Phase 7) | `@better-auth/passkey` | 1.7.29 | Uses SimpleWebAuthn |
+| Password hashing | `@node-rs/argon2` | 2.2.2 | Prebuilt for `linux-x64-gnu` and `linux-arm64-gnu` (Vercel) and macOS x64 (the Mac) |
+| JOSE | `jose` | 6.3.0 | |
+| OIDC client (SDK, tests) | `openid-client` | 6.9.1 | |
+| ORM and migrations | `drizzle-orm` + `drizzle-kit` | 0.45.4 + 0.31.11 | Better Auth's Drizzle adapter accepts `^0.45.2` and 1.0 RCs. Drizzle 1.0 is at RC 6: Phase 1 decides whether to start on 1.0 |
+| Postgres driver | `pg` | 8.23.1 | Works with Neon's pooled endpoint and local Postgres |
+| Database | PostgreSQL | 18 locally; 17 or 18 on Neon | UUIDv7 generated in the app, so either version works |
+| Validation | `zod` | 4.6.7 | Same major as Better Auth's own dependency |
+| Email | `resend` | 6.42.0 | Behind an `EmailSender` interface |
+| UI | Tailwind CSS + shadcn/ui (Radix) + Lucide | 4.3.5 + CLI 4.24.1 + `radix-ui` 1.8.3 + 1.88.0 | shadcn copies components into `packages/ui`; nothing to lock in |
+| Tests | Vitest + Playwright | 5.1.2 + 1.65.2 | Playwright uses the Mac's installed Chrome locally (no browser download) |
+| Lint and format | Biome | 2.6.10 | |
+| Optional | `@upstash/ratelimit` + `@upstash/redis` | 2.2.4 + 1.41.1 | Only if Postgres-backed rate limiting proves too slow |
+
+## 8. Free-tier fit (development)
+
+| Service | Free plan (checked 2026-12-07) | EZ Auth's use |
+|---|---|---|
+| Vercel Hobby | Non-commercial only; functions up to 300 s; cron once a day | Two projects (console, auth) with preview deployments |
+| Neon Free | 100 projects; 100 CU-hours of compute per project per month; 1 GB storage per project; 10 branches; scales to zero after 5 minutes idle | One Neon project in Singapore; a branch per preview |
+| Resend Free | 3,000 emails a month, 100 a day; needs a verified domain to email anyone but yourself | Verification and reset emails once a domain exists |
+| GitHub | Public repository: Actions minutes, secret scanning and Dependabot are free | CI, dependency updates, secret scanning with push protection |
+| Upstash Redis (optional) | Free tier with a monthly command limit (check their pricing page) | Not used unless needed |
+
+Nothing in the design requires a paid service until launch. Paid steps, each needing the owner's approval: a domain, Vercel Pro for commercial use, a paid Neon plan for longer backups.
+
+## 9. Avoiding lock-in
+
+- **Customers:** they integrate through standard OIDC, so they can leave EZ Auth or use any client library.
+- **Vercel:** both apps are plain Next.js and run with `next start` on any Node host. We avoid Vercel-only storage (KV, Edge Config, Blob). `@vercel/functions` is used only behind a small wrapper.
+- **Neon:** we use a standard Postgres connection string; Supabase, RDS or a local server work the same.
+- **Resend:** behind `EmailSender`; SMTP or another provider is one class.
+- **Better Auth:** MIT-licensed; our schema and tenancy layer are ours.
+
+## 10. Architecture decisions
+
+Each accepted decision gets a file in `docs/adr/` when it is implemented.
+
+| # | Decision | Status |
+|---|---|---|
+| 001 | Per-project user pools; the project is the isolation unit | Proposed (owner decision D1) |
+| 002 | Better Auth + `@better-auth/oauth-provider` as the auth engine, behind a tenant runtime; `oidc-provider` as the fallback | Proposed, confirmed by the Phase 1 spike |
+| 003 | Shared tables with `project_id`, composite keys and a scoped adapter | Proposed |
+| 004 | Two Next.js apps (console, hosted auth) on separate origins, one npm-workspaces monorepo | Proposed |
+| 005 | PostgreSQL with Drizzle; Neon for cloud environments; no vendor-specific database features | Proposed |
+| 006 | Argon2id for passwords; RS256 per-project signing keys; refresh token rotation | Proposed |
+| 007 | Path-based project URLs until a domain exists; subdomains and custom domains later | Proposed |
+| 008 | Vercel Hobby for development only; Pro decided before launch | Proposed (owner decision D4) |
+| 009 | Stored secrets (social credentials) encrypted as JWE with a versioned key from the environment | Proposed |
+| 010 | No custom cryptography or protocol code; only maintained libraries | Owner's rule |

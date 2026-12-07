@@ -1,0 +1,87 @@
+# CLAUDE.md — working on EZ Auth
+
+Guidance for Claude Code (and any AI assistant) in this repository. Read this file and [docs/ROADMAP.md](docs/ROADMAP.md) before any task.
+
+## Project in one paragraph
+
+EZ Auth (*Authentication made easy*) is a hosted, multi-project authentication platform for developers on GitHub, Vercel and Next.js, inspired by Clerk, Auth0 and Better Auth.
+
+- **Console:** developers create projects there, each with its own isolated end users, sign-in methods, branding, OAuth applications, API keys and signing keys.
+- **Hosted pages and OIDC:** end users sign in on EZ Auth's hosted pages. Apps connect through standard OAuth 2.1 / OpenID Connect.
+- **Stack:** an npm-workspaces monorepo with two Next.js 16 apps (`apps/console`, `apps/auth`), Better Auth with `@better-auth/oauth-provider` behind a per-project tenant runtime, PostgreSQL with Drizzle, and Vercel.
+
+## Current state
+
+- **Phase 0 approved on 2026-12-07:** the owner accepted every proposal (decisions D1–D6, D8, D9 in [PRD §10](docs/PRD.md#10-decisions-for-the-owner); D7, the licence, had no proposal and stays open). **Phase 1 is in progress.**
+- The owner asked to **push every update** ("jangan lupa selalu di push ketika ada update"). Commit and push each finished task; never deploy or change cloud settings without the owner.
+- The GitHub repository is `ezraanugrah/EZ-Auth` (public), renamed from `EZ-Auth.` on 2026-12-07 (decision D9; GitHub redirects the old URL).
+
+## Rules from the owner (always apply)
+
+1. Security first. Never implement cryptography or OAuth/OIDC protocols yourself; use maintained libraries (Better Auth, `@better-auth/oauth-provider`, `jose`, `openid-client`, `@node-rs/argon2`, `node:crypto`).
+2. Never commit secrets. The repository is **public**. Secrets live in `.env` (git-ignored) and Vercel's sensitive environment variables; keep `.env.example` current with placeholders only.
+3. Modern, minimalist UI from `packages/ui` ([Design System](docs/DESIGN_SYSTEM.md)); no duplicated components in apps.
+4. Modular, maintainable code; free-tier-compatible infrastructure during development; avoid unnecessary vendor lock-in.
+5. Work phase by phase. A phase starts only after the owner approves the previous one. Every task has acceptance criteria before work starts.
+6. Ask the owner before creating accounts, using paid services, changing cloud or repository settings, publishing packages, or installing software on the Mac.
+7. Do not claim something works without testing it. Flows that touch a deployment, a browser or email need evidence.
+8. Record important technical decisions as ADRs (table in [Architecture §10](docs/ARCHITECTURE.md#10-architecture-decisions), one file per ADR in `docs/adr/` once implemented).
+9. Inspect existing files before overwriting them.
+
+## Definition of done (per task, from Phase 1)
+
+1. Code written.
+2. Tests pass locally and in CI.
+3. Acceptance criteria checked, with evidence where needed.
+4. Roadmap status and related docs updated.
+5. Changes reviewed for secrets.
+6. Committed with a clear message and pushed to `origin` (github.com/ezraanugrah/EZ-Auth).
+
+## Architecture rules
+
+- **Tenant isolation is the top invariant:**
+  - Every `identity.*` row has `project_id`.
+  - Never query identity tables without it.
+  - Never bypass the scoped adapter in `packages/tenancy`.
+  - The database's composite keys must stay.
+  - Any change to auth flows re-runs the two-project isolation suite.
+- Only `packages/tenancy` builds Better Auth instances for projects. Only `packages/crypto` calls `jose` / `node:crypto` for stored secrets, key derivation and token hashing.
+- OAuth profile ([Architecture §5](docs/ARCHITECTURE.md#5-oauth-21--openid-connect-profile)):
+  - PKCE S256 is required for every client.
+  - Redirect URIs match exactly.
+  - No implicit or password grants.
+  - ID tokens are RS256 with per-project keys.
+  - Refresh tokens rotate with reuse detection.
+- Secrets never reach the browser, logs or error messages. Client secrets and API keys are stored hashed and shown once; social credentials are encrypted.
+- Auth routes run on the Node.js runtime (Argon2id is native).
+- No Vercel-only storage (KV, Edge Config, Blob) and no Neon-only SQL. The apps must run with `next start` on any Node host and any PostgreSQL.
+- Better Auth telemetry is turned off explicitly.
+- Pin exact dependency versions (`package-lock.json`). Better Auth packages move together on one version.
+
+## Commands
+
+None yet. Phase 1 adds them here (install, dev servers for both apps, lint, type-check, tests, build, database migrations).
+
+## Development machine (checked 2026-12-07)
+
+- macOS 26.6.2 on an **Intel** Core i5 (x86_64), 16 GB RAM.
+- Node 26.14.0 and npm 11.21 in `~/.local/bin` (first on `PATH`). No pnpm or corepack; use npm workspaces.
+- PostgreSQL 18.7 via Postgres.app; start it after a reboot. Phase 1 creates `ezauth_dev` and `ezauth_test`.
+- Homebrew is Tier 3 on this Mac (builds from source): prefer official vendor builds, and ask before installing anything.
+- Google Chrome is installed; Playwright uses it locally (`channel: "chrome"`) instead of downloading browsers.
+- `gh` is signed in to the owner's GitHub account.
+
+## Where things are
+
+| Need | File |
+|---|---|
+| Scope, requirements, owner decisions | [docs/PRD.md](docs/PRD.md) |
+| Components, tenant runtime, OIDC profile, Vercel limits, versions, ADRs | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Threat model, controls, secrets | [docs/SECURITY.md](docs/SECURITY.md) |
+| Schema and isolation | [docs/DATABASE.md](docs/DATABASE.md) |
+| Phases and status | [docs/ROADMAP.md](docs/ROADMAP.md) |
+| Tokens, components, layouts | [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) |
+
+## Communication
+
+The owner writes in Indonesian; reply in Indonesian. Documents, code and commit messages are in English.
