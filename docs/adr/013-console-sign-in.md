@@ -47,4 +47,4 @@ Developers sign in to the console with email and password, or with GitHub (PRD F
   - GitHub sign-in storing no tokens;
   - GitHub refused for an unverified local account. This test fails when the protection is turned off.
 - `e2e/console-auth.spec.ts`: the full flow in Chrome (sign up, verify through the mailbox, sign out, sign in, reset), plus axe WCAG 2.2 A/AA on the auth pages in light and dark mode. Runs locally and in CI.
-- `apps/console/scripts/smoke.ts`: the same flow over HTTP against a running console. All 8 checks pass locally. The production run waits for the console's Vercel environment.
+- `apps/console/scripts/smoke.ts`: the same flow over HTTP against a running console. All 8 checks pass locally and against https://ezauth-console.vercel.app (2026-12-07), including the `__Host-` cookie with `Secure`, `HttpOnly` and `Path=/`.

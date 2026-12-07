@@ -15,6 +15,12 @@ EZ Auth (*Authentication made easy*) is a hosted, multi-project authentication p
 - **Phase 0 approved on 2026-12-07:** the owner accepted every proposal (decisions D1–D6, D8, D9 in [PRD §10](docs/PRD.md#10-decisions-for-the-owner); D7, the licence, had no proposal and stays open).
 - **Phase 1 approved on 2026-12-07.** The task 1.5 preview gaps were deferred. **Phase 2 is in progress:** 2.1 (console sign-in) is coded and tested locally.
 - The owner said they will do the Vercel hosting themselves (2026-12-07), and asked Claude to fix errors when they come up. Changing production secrets or env vars still needs the owner's explicit yes.
+- **Three Vercel projects deploy from `main`:**
+  - `ezauth-console`;
+  - `ezauth-auth`;
+  - `ez-auth`, a second copy of `apps/auth` created by the owner.
+
+  They share one Production `EZAUTH_SECRET` (the owner's Keychain item "EZ Auth production EZAUTH_SECRET") and the Neon database. Details: [Architecture §6.4](docs/ARCHITECTURE.md#64-current-setup).
 - The owner asked to **push every update** ("jangan lupa selalu di push ketika ada update"). Commit and push each finished task; never deploy or change cloud settings without the owner.
 - **Hosting (task 1.5) has been live since 2026-12-07,** set up at the owner's request ([Architecture §6.4](docs/ARCHITECTURE.md#64-current-setup)):
   - https://ezauth-console.vercel.app and https://ezauth-auth.vercel.app (Vercel team `anugrahniezra`, functions in `sin1`);
