@@ -72,10 +72,10 @@ Based on shadcn/ui (Radix primitives, copied into the package and adapted), so w
 | Actions | **`Button`** (primary, secondary, ghost, destructive; sm/md/lg/icon; loading state), **`DropdownMenu`** |
 | Forms | **`Field`** (label, help, error wired with `aria-describedby` and `aria-invalid`), **`Label`**, **`Input`**, **`PasswordInput`** (show/hide), **`Switch`**, **`Checkbox`**, **`Textarea`**, `Select`, `RadioGroup`, `UrlListInput` (redirect URIs) |
 | Feedback | **`Alert`**, **`Badge`**, **`StatusDot`** (with text), **`Skeleton`**, **`EmptyState`**, **`Spinner`**, `Toast` |
-| Overlays | **`Dialog`**, **`Tooltip`**, `ConfirmDialog` (type the project name to delete), `Sheet`, `Popover` |
-| Data | `Table` (sort, paging, empty state), `KeyValueList`, `Avatar`, `Tabs`, `Pagination` |
+| Overlays | **`Dialog`**, **`Tooltip`**, **`Sheet`** (drawer from the left), `ConfirmDialog` (type the project name to delete), `Popover` |
+| Data | **`Avatar`** (initials, decorative), `Table` (sort, paging, empty state), `KeyValueList`, `Tabs`, `Pagination` |
 | Developer | **`CodeBlock`** (copy; syntax highlighting later), **`CopyField`** (read-only value with copy), **`CopyButton`**, `SecretReveal` (secret shown once: warning, copy, "I've saved it" to close), `EnvSnippet` (`.env` lines with copy) |
-| Layout | **`PageHeader`** (title, description, actions), **`Card`**, **`Separator`**, **`Logo`**, `AppShell` (top bar, sidebar, content), `Section` |
+| Layout | **`PageHeader`** (title, description, actions), **`Card`**, **`Separator`**, **`Logo`**, **`AppShell`** (skip link, top bar, sidebar from 1024 px, content), **`NavSection`** and **`NavLink`** (sidebar links with `aria-current`), `Section` |
 | Auth | **`AuthCard`**, **`SocialButton`** (GitHub, Google, following each provider's brand rules), **`Divider`** ("or"), `OtpInput` (Phase 7) |
 
 Every component has a light and dark example on the catalog page (`/dev/catalog`, development builds only) and is checked:
@@ -101,6 +101,7 @@ Every component has a light and dark example on the catalog page (`/dev/catalog`
 └──────────────┴────────────────────────────────────────────────┘
 ```
 
+- **Built in task 2.4:** the top bar has the logo and the account menu (avatar, email, account settings, sign-out); the sidebar lists Overview, Projects, Teams and Settings. The team and project switchers and the project pages (Setup, Users, Applications…) join it in Phases 2.2 and 3. Under 1024 px the sidebar opens as a `Sheet` from a menu button.
 - **Setup** is the first page of a new project: issuer, client ID, the `.env` snippet and a three-step checklist (create application → add redirect URI → run the example).
 - Destructive actions are grouped in a "Danger zone" section at the bottom of Settings, each behind `ConfirmDialog`.
 - Secrets (client secrets, API keys) appear exactly once in `SecretReveal`. Afterwards only the prefix and last four characters are shown.

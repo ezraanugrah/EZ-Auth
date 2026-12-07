@@ -11,8 +11,16 @@ import { createSmtpMailer, type Mailer, renderAuthEmail, smtpConfigFromEnv } fro
 import { attachDatabasePool, waitUntil } from "@vercel/functions"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { headers } from "next/headers"
+import { redirect } from "next/navigation"
 import pg from "pg"
-import { type ConsoleAuth, type ConsoleEmail, createConsoleAuth, EMAIL_LINK_MINUTES } from "./auth.ts"
+import { cache } from "react"
+import {
+  type ConsoleAuth,
+  type ConsoleEmail,
+  consolePaths,
+  createConsoleAuth,
+  EMAIL_LINK_MINUTES,
+} from "./auth.ts"
 
 /**
  * The console's public origin: CONSOLE_URL when set, otherwise the Vercel URL of this deployment (the
@@ -120,7 +128,18 @@ export function githubEnabled(): boolean {
   return "github" in (consoleAuth().options.socialProviders ?? {})
 }
 
-/** The signed-in developer's session, or null. */
-export async function getSession() {
+/** The signed-in developer's session, or null. Read once per request, however many components ask. */
+export const getSession = cache(async () => {
+  if (!authConfigured()) return null
   return consoleAuth().api.getSession({ headers: await headers() })
+})
+
+/**
+ * The session of a signed-in page; signed-out visitors go to sign-in. Every page calls it itself, because a
+ * layout does not run again when the browser moves between its pages.
+ */
+export async function requireSession() {
+  const session = await getSession()
+  if (!session) redirect(consolePaths.signIn)
+  return session
 }

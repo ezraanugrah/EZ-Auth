@@ -1,6 +1,7 @@
 import {
   Alert,
   AuthCard,
+  Avatar,
   Badge,
   Button,
   Card,
@@ -31,8 +32,15 @@ import {
   Input,
   Label,
   Logo,
+  NavLink,
+  NavSection,
   PageHeader,
   PasswordInput,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
   Skeleton,
   SocialButton,
   Spinner,
@@ -41,7 +49,17 @@ import {
   Textarea,
   Tooltip,
 } from "@ezauth/ui"
-import { AppWindow, ChevronDown, CircleCheck, LogOut, Plus, Settings, Trash2 } from "lucide-react"
+import {
+  AppWindow,
+  ChevronDown,
+  CircleCheck,
+  FolderKanban,
+  LayoutDashboard,
+  LogOut,
+  Plus,
+  Settings,
+  Trash2,
+} from "lucide-react"
 import type { ReactNode } from "react"
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -220,6 +238,40 @@ export function Showcase({ idPrefix }: { idPrefix: string }) {
             </Button>
           </CardFooter>
         </Card>
+      </Group>
+
+      <Group title="Navigation">
+        <div className="flex flex-wrap items-start gap-6">
+          <div className="w-60 rounded-card border border-border bg-surface p-3">
+            <NavSection label={`Example navigation (${idPrefix})`}>
+              <li>
+                <NavLink href="#overview" active>
+                  <LayoutDashboard aria-hidden strokeWidth={1.75} />
+                  Overview
+                </NavLink>
+              </li>
+              <li>
+                <NavLink href="#projects">
+                  <FolderKanban aria-hidden strokeWidth={1.75} />
+                  Projects
+                </NavLink>
+              </li>
+            </NavSection>
+          </div>
+          <div className="flex items-center gap-2">
+            <Avatar name="Ada Lovelace" />
+            <Avatar email="dev@example.com" />
+          </div>
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="secondary">Open drawer</Button>
+            </SheetTrigger>
+            <SheetContent>
+              <SheetTitle>Menu</SheetTitle>
+              <SheetDescription>Pages of the console</SheetDescription>
+            </SheetContent>
+          </Sheet>
+        </div>
       </Group>
 
       <Group title="Developer">

@@ -2,7 +2,9 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import { Alert } from "./alert.tsx"
+import { AppShell, NavLink, NavSection } from "./app-shell.tsx"
 import { SocialButton } from "./auth.tsx"
+import { Avatar, initials } from "./avatar.tsx"
 import { StatusDot } from "./badge.tsx"
 import { Button } from "./button.tsx"
 import { Field } from "./field.tsx"
@@ -84,5 +86,50 @@ describe("status components", () => {
 
   it("names the provider on social buttons", () => {
     expect(renderToStaticMarkup(<SocialButton provider="github" />)).toContain("Continue with GitHub")
+  })
+})
+
+describe("AppShell and NavLink", () => {
+  it("has a skip link to the main content and the three landmarks", () => {
+    const html = renderToStaticMarkup(
+      <AppShell header={<span>Logo</span>} sidebar={<span>Nav</span>}>
+        <h1>Page</h1>
+      </AppShell>,
+    )
+    expect(html).toMatch(/<a href="#main"[^>]*>Skip to content<\/a>/)
+    expect(html).toContain("<header")
+    expect(html).toContain('<main id="main" tabindex="-1"')
+    expect(html.indexOf("Skip to content")).toBeLessThan(html.indexOf("<header"))
+  })
+
+  it("marks only the current page", () => {
+    const html = renderToStaticMarkup(
+      <NavSection label="Console">
+        <li>
+          <NavLink href="/a" active>
+            A
+          </NavLink>
+        </li>
+        <li>
+          <NavLink href="/b">B</NavLink>
+        </li>
+      </NavSection>,
+    )
+    expect(html).toContain('<nav aria-label="Console">')
+    expect(html).toMatch(/<a aria-current="page"[^>]*href="\/a"/)
+    expect(html.match(/aria-current/g)).toHaveLength(1)
+  })
+})
+
+describe("Avatar", () => {
+  it("shows initials and hides itself from screen readers", () => {
+    expect(initials("Ada Lovelace")).toBe("AL")
+    expect(initials("  cher  ")).toBe("C")
+    expect(initials("Grace Brewster Murray Hopper")).toBe("GH")
+    expect(initials("", "dev@example.com")).toBe("D")
+    expect(initials(null, null)).toBe("?")
+    expect(renderToStaticMarkup(<Avatar name="Ada Lovelace" />)).toMatch(
+      /^<span aria-hidden="true"[^>]*>AL<\/span>$/,
+    )
   })
 })

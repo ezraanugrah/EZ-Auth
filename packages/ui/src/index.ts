@@ -1,5 +1,13 @@
 export { Alert, type AlertProps } from "./components/alert.tsx"
+export {
+  AppShell,
+  type AppShellProps,
+  NavLink,
+  type NavLinkProps,
+  NavSection,
+} from "./components/app-shell.tsx"
 export { AuthCard, type AuthCardProps, SocialButton, type SocialButtonProps } from "./components/auth.tsx"
+export { Avatar, type AvatarProps, initials } from "./components/avatar.tsx"
 export { Badge, type BadgeProps, badgeVariants, StatusDot, type StatusDotProps } from "./components/badge.tsx"
 export { Button, type ButtonProps, buttonVariants } from "./components/button.tsx"
 export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/card.tsx"
@@ -33,6 +41,14 @@ export { Logo, LogoMark } from "./components/logo.tsx"
 export { PageHeader, type PageHeaderProps } from "./components/page-header.tsx"
 export { PasswordInput } from "./components/password-input.tsx"
 export { Divider, Separator } from "./components/separator.tsx"
+export {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from "./components/sheet.tsx"
 export { Skeleton } from "./components/skeleton.tsx"
 export { Spinner, type SpinnerProps } from "./components/spinner.tsx"
 export { Switch } from "./components/switch.tsx"

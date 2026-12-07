@@ -3,55 +3,13 @@
  * password. Emails come from the development mailbox the console writes (`.ezauth-dev/mail.jsonl`), and the
  * pages pass axe's WCAG 2.2 A/AA rules in light and dark mode.
  */
-import { existsSync, readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import AxeBuilder from "@axe-core/playwright"
-import { expect, type Page, test } from "@playwright/test"
-import pg from "pg"
+import { expect, test } from "@playwright/test"
+import { deleteCreatedDevelopers, linkFor, newDeveloperEmail, violations } from "./helpers"
 
-const MAILBOX = resolve(import.meta.dirname, "../.ezauth-dev/mail.jsonl")
-const DOMAIN = "e2e.example.com"
-const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
-
-if (existsSync(resolve(import.meta.dirname, "../.env")) && !process.env.DATABASE_URL) {
-  process.loadEnvFile(resolve(import.meta.dirname, "../.env"))
-}
-
-/** The newest link of `kind` sent to `to`, waiting for the console to write it. */
-async function linkFor(to: string, kind: "verify-email" | "reset-password") {
-  let url: string | undefined
-  await expect
-    .poll(() => {
-      if (!existsSync(MAILBOX)) return undefined
-      const lines = readFileSync(MAILBOX, "utf8").trim().split("\n")
-      url = lines
-        .map((line) => JSON.parse(line) as { kind: string; to: string; url: string })
-        .findLast((m) => m.to === to && m.kind === kind)?.url
-      return url
-    })
-    .toBeTruthy()
-  return url as string
-}
-
-async function violations(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).withTags(wcag).analyze()
-  return violations.map((v) => ({ rule: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) }))
-}
-
-// Tests run in parallel workers, and each worker runs afterAll when it finishes: a worker deletes only the
-// developers it created, never those of a test still running in another worker.
-const created: string[] = []
-
-test.afterAll(async () => {
-  if (!process.env.DATABASE_URL || created.length === 0) return
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 })
-  await pool.query(`delete from console.user where email = any($1)`, [created])
-  await pool.end()
-})
+deleteCreatedDevelopers()
 
 test("sign up, verify, sign out, sign in and reset the password", async ({ page }) => {
-  const email = `dev-${Date.now()}@${DOMAIN}`
-  created.push(email)
+  const email = newDeveloperEmail()
   const password = "first passphrase 1"
 
   await page.goto("/")
@@ -76,7 +34,8 @@ test("sign up, verify, sign out, sign in and reset the password", async ({ page 
   await expect(page.getByTestId("signed-in-as")).toHaveText(email)
   expect(await page.evaluate(() => document.cookie)).toBe("") // the session cookie is HttpOnly
 
-  await page.getByRole("button", { name: "Sign out" }).click()
+  await page.getByRole("button", { name: `Account menu for ${email}` }).click()
+  await page.getByRole("menuitem", { name: "Sign out" }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
   await page.goto("/dashboard")
   await expect(page).toHaveURL(/\/sign-in$/)
