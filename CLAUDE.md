@@ -12,7 +12,9 @@ EZ Auth (*Authentication made easy*) is a hosted, multi-project authentication p
 
 ## Current state
 
-- **Phase 0 approved on 2026-12-07:** the owner accepted every proposal (decisions D1–D6, D8, D9 in [PRD §10](docs/PRD.md#10-decisions-for-the-owner); D7, the licence, had no proposal and stays open). **Phase 1 is in progress.**
+- **Phase 0 approved on 2026-12-07:** the owner accepted every proposal (decisions D1–D6, D8, D9 in [PRD §10](docs/PRD.md#10-decisions-for-the-owner); D7, the licence, had no proposal and stays open).
+- **Phase 1 approved on 2026-12-07.** The task 1.5 preview gaps were deferred. **Phase 2 is in progress:** 2.1 (console sign-in) is coded and tested locally.
+- The owner said they will do the Vercel hosting themselves (2026-12-07), and asked Claude to fix errors when they come up. Changing production secrets or env vars still needs the owner's explicit yes.
 - The owner asked to **push every update** ("jangan lupa selalu di push ketika ada update"). Commit and push each finished task; never deploy or change cloud settings without the owner.
 - **Hosting (task 1.5) has been live since 2026-12-07,** set up at the owner's request ([Architecture §6.4](docs/ARCHITECTURE.md#64-current-setup)):
   - https://ezauth-console.vercel.app and https://ezauth-auth.vercel.app (Vercel team `anugrahniezra`, functions in `sin1`);
@@ -80,9 +82,12 @@ From the repository root (npm workspaces):
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` (from `.env`) |
 | `npm run db:generate` | Turn a schema change in `packages/db/src/schema/` into a new SQL migration (review and commit it) |
 | `npm run db:create-project -- "<name>" [team-slug]` | Create a project (and its team, if new) in `DATABASE_URL`; prints the project ref |
+| `node apps/console/scripts/smoke.ts` | The same check for a running console (developer sign-up, verification, session, sign-out, reset). Needs `CONSOLE_URL`, `DATABASE_URL` and `EZAUTH_SECRET` of that deployment |
 | `node packages/tenancy/scripts/smoke.ts` | End-to-end check of a running auth app over HTTP. Needs that deployment's `AUTH_URL`, `PROJECT_REF`, `DATABASE_URL` and `EZAUTH_SECRET` in the environment; deletes what it creates |
 
 Add dependencies with exact versions (`.npmrc` has `save-exact=true`): `npm install <pkg>@<version> -w <workspace>`.
+
+Local emails (console verification and reset links) are printed by the dev server and appended to `.ezauth-dev/mail.jsonl` (git-ignored). The Playwright tests read them there.
 
 ## Development machine (checked 2026-12-07)
 

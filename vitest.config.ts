@@ -6,7 +6,7 @@ if (existsSync(".env")) process.loadEnvFile(".env")
 
 export default defineConfig({
   test: {
-    include: ["packages/*/src/**/*.test.{ts,tsx}", "apps/*/src/**/*.test.{ts,tsx}"],
+    include: ["packages/*/src/**/*.test.{ts,tsx}", "apps/*/{src,lib}/**/*.test.{ts,tsx}"],
     environment: "node",
     // Database tests share one test database; run files one at a time.
     fileParallelism: false,

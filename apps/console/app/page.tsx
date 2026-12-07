@@ -1,4 +1,5 @@
 import { Button } from "@ezauth/ui"
+import Link from "next/link"
 
 export default function HomePage() {
   return (
@@ -14,10 +15,16 @@ export default function HomePage() {
         </p>
       </div>
       <p className="w-fit rounded-full border border-border px-3 py-1 text-sm text-text-muted">
-        In development: nothing here works yet
+        In development: developer accounts work; projects come next
       </p>
-      <div>
+      <div className="flex flex-wrap gap-3">
+        <Button asChild>
+          <Link href="/sign-up">Create an account</Link>
+        </Button>
         <Button asChild variant="secondary">
+          <Link href="/sign-in">Sign in</Link>
+        </Button>
+        <Button asChild variant="ghost">
           <a href="https://github.com/ezraanugrah/EZ-Auth">Follow the plan on GitHub</a>
         </Button>
       </div>

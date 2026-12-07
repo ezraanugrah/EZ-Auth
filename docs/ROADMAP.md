@@ -1,6 +1,6 @@
 # EZ Auth — Roadmap
 
-**Status:** Phase 0 approved on 2026-12-07 (the owner accepted every proposal). **Phase 1 in progress:** 1.1 done (both apps build and run; TypeScript 7 works with `next build`).
+**Status:** Phase 0 approved on 2026-12-07 (the owner accepted every proposal). Phase 1 approved on 2026-12-07; its two preview gaps in task 1.5 were deferred by the owner. **Phase 2 in progress.**
 
 Related: [PRD](PRD.md) (requirement IDs) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
 
@@ -54,7 +54,7 @@ Requirements: FR-DEV-01…04.
 
 | Task | Acceptance criteria |
 |---|---|
-| 2.1 Console sign-in | GitHub sign-in works on local and preview (via `oAuthProxy`); email + password with verification and reset (emails printed locally); sessions in `console.session` |
+| 2.1 Console sign-in 🟡 code done 2026-12-07 | **Email and password:**<ul><li>sign-up hashes with Argon2id and requires email verification before sign-in;</li><li>password reset by email revokes the other sessions;</li><li>answers never reveal whether an email has an account;</li><li>per-IP rate limits ([Security §3.6](SECURITY.md#36-rate-limits-initial-values-tuned-in-phase-7)) are counted in `console.rate_limit`.</li></ul>Emails are printed locally and written to a development mailbox file. Production sends none until an email provider exists.<br>**GitHub:** sign-in works locally and in production once the owner's GitHub OAuth app is configured. It never links to an unverified local account, and GitHub tokens are not stored.<br>**Sessions:** stored in `console.session`; on HTTPS the cookie is `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`.<br>**Pages:** sign-in, sign-up, forgot and reset password, verify email, and a protected placeholder dashboard with sign-out (the shell comes in 2.4). axe finds no WCAG 2.2 AA violations.<br>**Evidence:** integration tests against PostgreSQL (GitHub mocked); Playwright end to end, locally and in CI; a smoke test against the Vercel deployment.<br>**Moved:** GitHub sign-in on previews (`oAuthProxy`) waits until previews get their own database (task 1.5).<br>**Status ([ADR 013](adr/013-console-sign-in.md)):**<ul><li>7 integration tests and the Playwright flow with axe pass locally;</li><li>`apps/console/scripts/smoke.ts` passes against the local console.</li></ul>**Open:**<ul><li>the console's Vercel environment (`DATABASE_URL`, `EZAUTH_SECRET`), then the smoke test in production;</li><li>an email provider, so that developers can verify their email on the live site;</li><li>the owner's GitHub OAuth app.</li></ul> |
 | 2.2 Teams | Create team, invite by email, accept, change role, remove; every action checks the role in the database and has authorization tests |
 | 2.3 Account settings | Sessions list with revoke; sign out everywhere; delete account (blocked while sole owner of a team) |
 | 2.4 Console shell | Sidebar layout, empty states, light/dark, responsive; accessibility checked with axe in Playwright |

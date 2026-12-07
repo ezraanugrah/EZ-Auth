@@ -70,7 +70,7 @@ The console and the hosted pages are separate Next.js apps, deployed as two Verc
 
 ### 3.2 Console (`apps/console`)
 
-- Developer sign-in with a regular **Better Auth** instance: GitHub (the target audience) and email + password.
+- Developer sign-in with a regular **Better Auth** instance: GitHub (the target audience) and email + password. Implemented in Phase 2.1 (`apps/console/lib/auth.ts`, [ADR 013](adr/013-console-sign-in.md)).
 - Better Auth's **organization** plugin for teams (owner, admin, member) and invitations.
 - Projects, applications (OAuth clients), social connections, API keys, end-user management, audit log.
 - **Management API** at `/api/v1`, authenticated with a project's secret API key, for developers' backends (list and manage users). Described by an OpenAPI file generated from zod schemas.
@@ -229,7 +229,9 @@ Set up on 2026-12-07 at the owner's request, with the owner's Vercel account:
 | Deployments | Both projects are connected to the GitHub repository. Every push to `main` deploys both apps to production, so `main` must always build. Other branches get preview deployments |
 | Build | `vercel.json` in each app sets `regions: ["sin1"]` and `installCommand: "cd ../.. && npm ci --include=dev"`. The install runs from the workspace root's lockfile and keeps the dev dependencies that `next build` needs, such as TypeScript; the default install left them out |
 | Database | Neon Free `ezauth-db` (Singapore, PostgreSQL 18), added through Vercel's Neon integration. The apps read only `DATABASE_URL`, the pooled endpoint. The integration also adds `DATABASE_URL_UNPOOLED` and many `PG*`, `POSTGRES_*`, `NEON_*` and `AWS_*` variables that EZ Auth does not use. Migrations run from a developer machine against `DATABASE_URL_UNPOOLED` (`npm run db:migrate`), never during a build |
-| Environment of `ezauth-auth` | `EZAUTH_SECRET`: a sensitive variable, with different values for Production and Preview. `AUTH_URL`: `https://ezauth-auth.vercel.app` in Production; a preview falls back to its own URL. `DATABASE_URL`: from the integration. The console needs no variables yet |
+| Environment of `ezauth-auth` | `EZAUTH_SECRET`: a sensitive variable, with different values for Production and Preview. `AUTH_URL`: `https://ezauth-auth.vercel.app` in Production; a preview falls back to its own URL. `DATABASE_URL`: from the integration |
+| Environment of `ezauth-console` (needed since Phase 2.1) | `DATABASE_URL`, and `EZAUTH_SECRET` with the **same value as the hosted auth app** (ADR 013). Optional: `CONSOLE_URL` (defaults to the production URL), and `GITHUB_CLIENT_ID` plus `GITHUB_CLIENT_SECRET` (sensitive) for GitHub sign-in. Until the first two are set, the console's auth pages say "Sign-in is not set up yet". Not set as of 2026-12-07 |
+| `ez-auth` | A second project for `apps/auth`, created by the owner on 2026-12-07 (https://ez-auth.vercel.app). It has no environment variables yet, so its project routes answer 500 (`Invalid environment: DATABASE_URL, EZAUTH_SECRET`). Every app on the shared database needs the same `EZAUTH_SECRET`, because the projects' signing keys are encrypted with secrets derived from it |
 | Demo project | `p_ab1672c5d9c3147c` ("EZ Auth Demo"), which `packages/tenancy/scripts/smoke.ts` uses to check the deployment end to end |
 
 Known gaps, which need the owner in the Vercel and Neon dashboards:
@@ -291,7 +293,7 @@ Each accepted decision gets a file in `docs/adr/` when it is implemented.
 | # | Decision | Status |
 |---|---|---|
 | 001 | Per-project user pools; the project is the isolation unit | Proposed (owner decision D1) |
-| 002 | Better Auth + `@better-auth/oauth-provider` as the auth engine, behind a tenant runtime; `oidc-provider` as the fallback | Accepted 2026-12-07 on spike criteria 1–4; criterion 5 waits for task 1.5 ([ADR](adr/002-auth-engine-and-tenant-runtime.md)) |
+| 002 | Better Auth + `@better-auth/oauth-provider` as the auth engine, behind a tenant runtime; `oidc-provider` as the fallback | Accepted 2026-12-07; all five spike criteria pass ([ADR](adr/002-auth-engine-and-tenant-runtime.md)) |
 | 003 | Shared tables with `project_id`, composite keys and a scoped adapter | Proposed |
 | 004 | Two Next.js apps (console, hosted auth) on separate origins, one npm-workspaces monorepo | Proposed |
 | 005 | PostgreSQL with Drizzle; Neon for cloud environments; no vendor-specific database features | Accepted, implemented in Phase 1.3 ([ADR](adr/005-postgresql-with-drizzle.md)) |
@@ -302,3 +304,4 @@ Each accepted decision gets a file in `docs/adr/` when it is implemented.
 | 010 | No custom cryptography or protocol code; only maintained libraries | Owner's rule |
 | 011 | Text IDs (UUIDv7 strings) in tables Better Auth writes, uuid IDs in EZ Auth's own tables | Accepted, implemented in Phase 1.3 ([ADR](adr/011-database-identifiers.md)) |
 | 012 | Project rate limits counted in `identity.rate_limit` through Better Auth's `rateLimit.customStorage`, one atomic upsert per request | Accepted in Phase 1.3 (table); implemented in Phase 1.4 (`packages/tenancy/src/rate-limit.ts`) |
+| 013 | Console sign-in: one Better Auth instance, secret derived from `EZAUTH_SECRET`, `__Host-` cookies, GitHub never linked to unverified accounts, `oAuthProxy` deferred | Accepted, implemented in Phase 2.1 ([ADR](adr/013-console-sign-in.md)) |

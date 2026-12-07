@@ -17,6 +17,8 @@ next-env.d.ts
 
 # Local tooling
 .vercel/
+# Development emails (links are bearer secrets even locally)
+.ezauth-dev/
 .DS_Store
 playwright-report/
 test-results/

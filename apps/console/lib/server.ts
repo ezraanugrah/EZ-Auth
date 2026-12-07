@@ -1,0 +1,105 @@
+/**
+ * The console's server-side auth: one Better Auth instance per server process, created on the first
+ * request, so `next build` needs neither secrets nor a database.
+ */
+
+import { existsSync } from "node:fs"
+import { appendFile, mkdir } from "node:fs/promises"
+import { dirname, resolve } from "node:path"
+import { parseEnv, secretString, z } from "@ezauth/config"
+import { attachDatabasePool } from "@vercel/functions"
+import { drizzle } from "drizzle-orm/node-postgres"
+import { headers } from "next/headers"
+import pg from "pg"
+import { type ConsoleAuth, type ConsoleEmail, createConsoleAuth } from "./auth.ts"
+
+/**
+ * The console's public origin: CONSOLE_URL when set, otherwise the Vercel URL of this deployment (the
+ * stable production domain in production).
+ */
+export function consoleOrigin(env: Record<string, string | undefined> = process.env): string {
+  if (env.CONSOLE_URL) return new URL(env.CONSOLE_URL).origin
+  const host =
+    env.VERCEL_ENV === "production"
+      ? env.VERCEL_PROJECT_PRODUCTION_URL
+      : (env.VERCEL_BRANCH_URL ?? env.VERCEL_URL)
+  if (host) return `https://${host}`
+  throw new Error("Invalid environment:\n  CONSOLE_URL: required outside Vercel")
+}
+
+/** Where development emails are kept (git-ignored), so the end-to-end tests can open the links. */
+export const DEV_MAILBOX = resolve(process.cwd(), "../../.ezauth-dev/mail.jsonl")
+
+async function sendEmail(message: ConsoleEmail) {
+  if (process.env.NODE_ENV !== "production") {
+    console.info(`[email] ${message.kind} for ${message.to}: ${message.url}`)
+    await mkdir(dirname(DEV_MAILBOX), { recursive: true })
+    await appendFile(DEV_MAILBOX, `${JSON.stringify({ ...message, at: new Date().toISOString() })}\n`)
+    return
+  }
+  // No email provider until a domain exists (Resend). Links are bearer secrets: never logged in production.
+  console.warn(`[email] not sent, no provider configured (${message.kind})`)
+}
+
+const authEnv = {
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  EZAUTH_SECRET: secretString,
+  GITHUB_CLIENT_ID: z.string().min(1).optional(),
+  GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
+}
+
+let rootEnvLoaded = false
+/** Locally the apps share the repository's .env (Vercel injects its own variables). */
+function loadRootEnv() {
+  if (rootEnvLoaded) return
+  rootEnvLoaded = true
+  const rootEnv = resolve(process.cwd(), "../../.env")
+  if (!process.env.VERCEL && existsSync(rootEnv)) process.loadEnvFile(rootEnv)
+}
+
+/**
+ * Whether this deployment has what sign-in needs (a database and EZAUTH_SECRET). Until it does, the auth
+ * pages say so instead of failing. Checks the variables without reading their values into any message.
+ */
+export function authConfigured(): boolean {
+  loadRootEnv()
+  return z.object(authEnv).safeParse(process.env).success
+}
+
+let instance: ConsoleAuth | undefined
+
+export function consoleAuth(): ConsoleAuth {
+  if (instance) return instance
+  loadRootEnv()
+  const env = parseEnv(authEnv)
+  const pool = new pg.Pool({
+    connectionString: env.DATABASE_URL,
+    max: 5,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    application_name: "ezauth-console",
+  })
+  // On Vercel, closes idle connections before a function instance is suspended (no-op elsewhere).
+  attachDatabasePool(pool)
+  instance = createConsoleAuth({
+    db: drizzle({ client: pool }),
+    baseURL: consoleOrigin(),
+    masterSecret: env.EZAUTH_SECRET,
+    sendEmail,
+    github:
+      env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
+        ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET }
+        : undefined,
+  })
+  return instance
+}
+
+/** Whether GitHub sign-in is configured (the owner's GitHub OAuth app). */
+export function githubEnabled(): boolean {
+  return "github" in (consoleAuth().options.socialProviders ?? {})
+}
+
+/** The signed-in developer's session, or null. */
+export async function getSession() {
+  return consoleAuth().api.getSession({ headers: await headers() })
+}

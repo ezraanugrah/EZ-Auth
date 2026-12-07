@@ -49,6 +49,7 @@ Please do not open a public issue. Use GitHub's **private vulnerability reportin
 | Console session | `__Host-` prefix, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` |
 | Hosted-page session for a project | `__Secure-` prefix, name includes the project ref, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/p/<projectRef>` so each project's cookie is sent only to its own pages |
 
+- The console cookie is implemented as specified in Phase 2.1 ([ADR 013](adr/013-console-sign-in.md)). Over plain HTTP (local development) it has no prefix.
 - Session tokens are random, stored in the database and revocable (sign out everywhere, ban, password reset).
 - Session lifetime per project (default 7 days, sliding), capped at 30 days.
 - `SameSite=Lax` is required for OAuth redirects; state-changing endpoints also check `Origin` (Better Auth's trusted origins) and use POST.
@@ -104,6 +105,7 @@ Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-cur
 Counters live in Postgres (serverless functions share nothing in memory). The console uses Better Auth's database storage. Each project counts in `identity.rate_limit` with one atomic upsert per request (Better Auth `rateLimit.customStorage`), so concurrent requests cannot all pass a stale read. Vercel's firewall adds IP-level protection in front.
 
 - The Phase 1.4 runtime still uses Better Auth's default rules. The values in the table are configured with the hosted pages in Phase 3.
+- The console applies the per-IP rows since Phase 2.1 (sign-in 10 per minute; sign-up, reset request and resend 5 per hour), counted in `console.rate_limit`. Per-email limits come later.
 - Limits are per IP and the IP comes from `X-Forwarded-For`, which Vercel sets. On any other host, the proxy must set that header and `advanced.ipAddress` must name it. Otherwise every client shares one bucket.
 
 ### 3.7 Logging and audit
