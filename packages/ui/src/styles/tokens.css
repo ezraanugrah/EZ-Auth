@@ -1,52 +1,43 @@
-/* EZ Auth design tokens (docs/DESIGN_SYSTEM.md §2). Components use these, never raw colors. */
+/*
+ * EZ Auth design tokens (docs/DESIGN_SYSTEM.md §2). Components use these, never raw colors.
+ *
+ * Every color is `light-dark(<light>, <dark>)`. The theme follows the system unless an element (usually
+ * <html>) has the class `light` or `dark`; the class also works on any container, so both themes can be
+ * shown side by side. `tokens.test.ts` checks every text and control pair for WCAG 2.2 AA contrast.
+ *
+ * The tokens are declared on `.light` and `.dark` too, not only on `:root`. Tailwind's compiler (Lightning
+ * CSS) rewrites `light-dark()` into variables that resolve where a token is declared, so a themed container
+ * must declare the tokens again to get its own colors.
+ */
+:root,
+.light,
+.dark {
+  --bg: light-dark(#ffffff, #09090b);
+  --surface: light-dark(#fafafa, #111113);
+  --muted: light-dark(#f4f4f5, #18181b);
+  --border: light-dark(#e4e4e7, #27272a);
+  --border-strong: light-dark(#8a8a93, #6b6b73);
+  --text: light-dark(#09090b, #fafafa);
+  --text-muted: light-dark(#52525b, #a1a1aa);
+  --accent: light-dark(#2563eb, #60a5fa);
+  --accent-hover: light-dark(#1d4ed8, #93c5fd);
+  --accent-fg: light-dark(#ffffff, #09090b);
+  --success: light-dark(#15803d, #4ade80);
+  --warning: light-dark(#b45309, #fbbf24);
+  --danger: light-dark(#dc2626, #f87171);
+  --danger-fg: light-dark(#ffffff, #09090b);
+}
+
 :root {
+  color-scheme: light dark;
+}
+
+.light {
   color-scheme: light;
-  --bg: #ffffff;
-  --surface: #fafafa;
-  --muted: #f4f4f5;
-  --border: #e4e4e7;
-  --text: #09090b;
-  --text-muted: #52525b;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-fg: #ffffff;
-  --success: #15803d;
-  --warning: #b45309;
-  --danger: #dc2626;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    color-scheme: dark;
-    --bg: #09090b;
-    --surface: #111113;
-    --muted: #18181b;
-    --border: #27272a;
-    --text: #fafafa;
-    --text-muted: #a1a1aa;
-    --accent: #60a5fa;
-    --accent-hover: #93c5fd;
-    --accent-fg: #09090b;
-    --success: #4ade80;
-    --warning: #fbbf24;
-    --danger: #f87171;
-  }
-}
-
-:root.dark {
+.dark {
   color-scheme: dark;
-  --bg: #09090b;
-  --surface: #111113;
-  --muted: #18181b;
-  --border: #27272a;
-  --text: #fafafa;
-  --text-muted: #a1a1aa;
-  --accent: #60a5fa;
-  --accent-hover: #93c5fd;
-  --accent-fg: #09090b;
-  --success: #4ade80;
-  --warning: #fbbf24;
-  --danger: #f87171;
 }
 
 @theme inline {
@@ -54,6 +45,7 @@
   --color-surface: var(--surface);
   --color-muted: var(--muted);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-text: var(--text);
   --color-text-muted: var(--text-muted);
   --color-accent: var(--accent);
@@ -62,11 +54,25 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-danger-fg: var(--danger-fg);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --radius-control: 6px;
   --radius-card: 10px;
   --radius-dialog: 14px;
+  --shadow-overlay: 0 8px 30px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.08);
+  --animate-overlay-in: overlay-in 160ms ease-out;
+
+  @keyframes overlay-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 }
 
 @layer base {

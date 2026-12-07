@@ -15,14 +15,17 @@
     "dev:auth": "npm run dev -w @ezauth/auth",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "tsc --noEmit -p . && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "build": "npm run build -w @ezauth/console -w @ezauth/auth",
     "db:generate": "npm run db:generate -w @ezauth/db",
     "db:migrate": "npm run db:migrate -w @ezauth/db"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

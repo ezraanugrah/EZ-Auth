@@ -72,5 +72,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: End-to-end and accessibility (Chrome)
+        # Starts the console dev server and runs e2e/ in the runner's Google Chrome (no browser download).
+        run: npm run test:e2e
+
       - name: Audit dependencies
         run: npm audit --audit-level=high

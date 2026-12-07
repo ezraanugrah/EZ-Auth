@@ -1,6 +1,6 @@
 # EZ Auth — Design System
 
-**Status:** approved 2026-12-07. Built in Phase 1 (task 1.6) as `packages/ui`. Blue accent and the keyhole mark accepted (D8).
+**Status:** approved 2026-12-07. Base built in Phase 1.6 (2026-12-07) as `packages/ui`, shown at `/dev/catalog` in the console (development only). Blue accent and the keyhole mark accepted (D8).
 
 ## 1. Principles
 
@@ -12,7 +12,10 @@
 
 ## 2. Foundations
 
-Implemented as CSS variables in `packages/ui/styles/tokens.css` and exposed to Tailwind CSS 4 through `@theme`. Components use tokens, never raw hex values.
+Implemented as CSS variables in `packages/ui/src/styles/tokens.css` and exposed to Tailwind CSS 4 through `@theme` (`bg-surface`, `text-text-muted`, `border-border-strong`…). Components use tokens, never raw hex values.
+
+- Each color is written once as `light-dark(<light>, <dark>)`. The theme follows the system; the class `light` or `dark` on `<html>` forces one, and on any container shows that theme inside it (the catalog shows both side by side).
+- The tokens are declared on `:root`, `.light` and `.dark`, because Tailwind's compiler rewrites `light-dark()` into variables that resolve where a token is declared.
 
 ### 2.1 Color
 
@@ -21,7 +24,8 @@ Implemented as CSS variables in `packages/ui/styles/tokens.css` and exposed to T
 | `--bg` | `#FFFFFF` | `#09090B` | Page background |
 | `--surface` | `#FAFAFA` | `#111113` | Cards, sidebars |
 | `--muted` | `#F4F4F5` | `#18181B` | Hover, inputs, table stripes |
-| `--border` | `#E4E4E7` | `#27272A` | Dividers, input borders |
+| `--border` | `#E4E4E7` | `#27272A` | Dividers, card and table borders (decorative) |
+| `--border-strong` | `#8A8A93` | `#6B6B73` | Borders of inputs, checkboxes, switches and secondary buttons (≥ 3:1) |
 | `--text` | `#09090B` | `#FAFAFA` | Body text |
 | `--text-muted` | `#52525B` | `#A1A1AA` | Secondary text, help text |
 | `--accent` | `#2563EB` | `#60A5FA` | Primary buttons, links, focus ring |
@@ -30,9 +34,10 @@ Implemented as CSS variables in `packages/ui/styles/tokens.css` and exposed to T
 | `--success` | `#15803D` | `#4ADE80` | Verified, active |
 | `--warning` | `#B45309` | `#FBBF24` | Expiring, attention |
 | `--danger` | `#DC2626` | `#F87171` | Destructive actions, errors |
+| `--danger-fg` | `#FFFFFF` | `#09090B` | Text on danger (white on the dark-theme red would be 2.8:1) |
 
 - One accent (blue, proposed): trust and clarity, and it reads well on both themes.
-- Text tokens meet 4.5:1 and UI borders of controls 3:1 against their background; a unit test checks every pair in Phase 1.
+- Text tokens meet 4.5:1 and control borders and the focus ring 3:1 against their backgrounds. `packages/ui/src/styles/tokens.test.ts` checks all 23 pairs in both themes (46 checks).
 - Status is never shown by color alone: an icon or a word goes with it.
 
 ### 2.2 Typography
@@ -60,20 +65,23 @@ Implemented as CSS variables in `packages/ui/styles/tokens.css` and exposed to T
 
 ## 3. Components (`packages/ui`)
 
-Based on shadcn/ui (Radix primitives, copied into the package and adapted), so we own the code and nothing locks us in.
+Based on shadcn/ui (Radix primitives, copied into the package and adapted), so we own the code and nothing locks us in. **Bold** components exist since Phase 1.6; the others are built in the phase that first needs them.
 
 | Group | Components |
 |---|---|
-| Actions | `Button` (primary, secondary, ghost, destructive; sm/md/lg; loading state), `IconButton`, `DropdownMenu` |
-| Forms | `Field` (label, help, error wired with `aria-describedby`), `Input`, `PasswordInput` (show/hide), `Select`, `Switch`, `Checkbox`, `RadioGroup`, `Textarea`, `UrlListInput` (redirect URIs) |
-| Feedback | `Alert`, `Toast`, `Badge`, `StatusDot` (with text), `Skeleton`, `EmptyState`, `Spinner` |
-| Overlays | `Dialog`, `ConfirmDialog` (type the project name to delete), `Sheet`, `Tooltip`, `Popover` |
+| Actions | **`Button`** (primary, secondary, ghost, destructive; sm/md/lg/icon; loading state), **`DropdownMenu`** |
+| Forms | **`Field`** (label, help, error wired with `aria-describedby` and `aria-invalid`), **`Label`**, **`Input`**, **`PasswordInput`** (show/hide), **`Switch`**, **`Checkbox`**, **`Textarea`**, `Select`, `RadioGroup`, `UrlListInput` (redirect URIs) |
+| Feedback | **`Alert`**, **`Badge`**, **`StatusDot`** (with text), **`Skeleton`**, **`EmptyState`**, **`Spinner`**, `Toast` |
+| Overlays | **`Dialog`**, **`Tooltip`**, `ConfirmDialog` (type the project name to delete), `Sheet`, `Popover` |
 | Data | `Table` (sort, paging, empty state), `KeyValueList`, `Avatar`, `Tabs`, `Pagination` |
-| Developer | `CodeBlock` (syntax highlighting, copy), `CopyField` (read-only value with copy), `SecretReveal` (secret shown once: warning, copy, "I've saved it" to close), `EnvSnippet` (`.env` lines with copy) |
-| Layout | `AppShell` (top bar, sidebar, content), `PageHeader` (title, description, actions), `Section`, `Card` |
-| Auth | `AuthCard`, `SocialButton` (GitHub, Google, following each provider's brand rules), `Divider` ("or"), `OtpInput` (Phase 7) |
+| Developer | **`CodeBlock`** (copy; syntax highlighting later), **`CopyField`** (read-only value with copy), **`CopyButton`**, `SecretReveal` (secret shown once: warning, copy, "I've saved it" to close), `EnvSnippet` (`.env` lines with copy) |
+| Layout | **`PageHeader`** (title, description, actions), **`Card`**, **`Separator`**, **`Logo`**, `AppShell` (top bar, sidebar, content), `Section` |
+| Auth | **`AuthCard`**, **`SocialButton`** (GitHub, Google, following each provider's brand rules), **`Divider`** ("or"), `OtpInput` (Phase 7) |
 
-Every component has a light and dark example on the catalog page (development builds only) and is checked with axe in Playwright.
+Every component has a light and dark example on the catalog page (`/dev/catalog`, development builds only) and is checked:
+
+- `packages/ui/src/components/components.test.tsx`: accessibility wiring on server-rendered HTML (field descriptions, loading buttons, password toggle, alert roles).
+- `e2e/catalog.spec.ts` (Playwright in Chrome, also in CI): axe finds no WCAG 2.2 A/AA violation in either theme, with the page in light and in dark mode, nor in the open dialog and menu; the dialog traps focus, closes with Escape and returns focus; the password toggle works.
 
 ## 4. Console
 

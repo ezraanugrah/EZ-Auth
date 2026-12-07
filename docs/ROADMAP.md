@@ -46,7 +46,7 @@ Sizes are rough (S ≈ a few days, M ≈ 1–2 weeks, L ≈ 2–3 weeks of focus
 | 1.3 Database package ✅ 2026-12-07 | Drizzle schema for `console` and `identity` ([Database](DATABASE.md)); migrations apply to an empty local database; composite keys present. Evidence: `packages/db` tests (Better Auth's schema check passes; 14 composite foreign keys between identity tables; cross-project rows refused by PostgreSQL), migrations applied to `ezauth_dev` and `ezauth_test`. Decisions: [ADR 005](adr/005-postgresql-with-drizzle.md), [ADR 011](adr/011-database-identifiers.md), ADR 012 |
 | 1.4 **Spike: tenant runtime** | All five go/no-go criteria of [Architecture §4.6](ARCHITECTURE.md#46-phase-1-spike-gono-go) pass with evidence. Otherwise the fallback is chosen and recorded. ADR 002 written either way |
 | 1.5 Cloud setup (owner) | The owner creates or connects Vercel (two Hobby projects, region `sin1`) and Neon Free (Singapore). Preview deployments of both apps build from pull requests. Secrets only in Vercel's sensitive env vars |
-| 1.6 Design system base | Tokens, fonts and the core components of the [Design System](DESIGN_SYSTEM.md) in `packages/ui`, light and dark, with a catalog page in the console (development only) |
+| 1.6 Design system base ✅ 2026-12-07 | Tokens, fonts and the core components of the [Design System](DESIGN_SYSTEM.md) in `packages/ui`, light and dark, with a catalog page in the console (development only). Evidence: 27 components at `/dev/catalog`; token contrast test (23 pairs in both themes); axe in Playwright finds no WCAG 2.2 AA violations in either theme (also in CI); production answers 404 for the catalog |
 
 ## Phase 2 — Developer accounts and teams (M)
 

@@ -68,7 +68,8 @@ From the repository root (npm workspaces):
 | `npm run dev:console` / `npm run dev:auth` | Console on http://localhost:3000, hosted auth on http://localhost:3001 |
 | `npm run lint` / `npm run format` | Biome check / fix (Markdown is excluded: Biome would re-pad every table) |
 | `npm run typecheck` | `tsc --noEmit` in every workspace (TypeScript 7) |
-| `npm test` | Vitest, all packages |
+| `npm test` | Vitest, all packages (database tests need Postgres.app running) |
+| `npm run test:e2e` | Playwright in the installed Chrome; reuses a running console dev server or starts one |
 | `npm run build` | `next build` of both apps |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` (from `.env`) |
 | `npm run db:generate` | Turn a schema change in `packages/db/src/schema/` into a new SQL migration (review and commit it) |
