@@ -2,7 +2,7 @@
 
 **Authentication made easy.**
 
-> **Status: Phase 1 — foundations (in progress).** The plan was approved on 2026-12-07. Nothing is deployed yet. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Phase 1 — foundations (in progress).** The plan was approved on 2026-12-07. A development deployment runs on Vercel: the [console](https://ezauth-console.vercel.app) (landing page only) and the [hosted auth app](https://ezauth-auth.vercel.app), which has each project's OIDC endpoints but no sign-in pages yet. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 EZ Auth is a hosted authentication platform for developers who build with **GitHub, Vercel and Next.js**. It is inspired by Clerk, Auth0 and Better Auth.
 

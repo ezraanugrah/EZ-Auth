@@ -1,6 +1,6 @@
 # ADR 002 — Auth engine: Better Auth behind a tenant runtime
 
-- **Status:** accepted on the evidence of the Phase 1.4 spike (2026-12-07) for go/no-go criteria 1–4. Criterion 5 (a Vercel preview deployment with Argon2id) waits for task 1.5, which needs the owner's Vercel account. The fallback (`oidc-provider`) has not been needed.
+- **Status:** accepted on the evidence of the Phase 1.4 spike (2026-12-07): all five go/no-go criteria pass, criterion 5 on the Vercel deployment of task 1.5. The fallback (`oidc-provider`) has not been needed.
 - **Related:** [Architecture §4](../ARCHITECTURE.md#4-tenant-runtime-per-project-isolation) · [Architecture §5](../ARCHITECTURE.md#5-oauth-21--openid-connect-profile) · [Database §4](../DATABASE.md#4-tenant-isolation-in-the-schema) · ADR 003, 006, 012 · code in `packages/tenancy`
 
 ## Context
@@ -33,7 +33,7 @@ Better Auth stays the engine. `packages/tenancy` is the only place that builds p
 
 ## Evidence
 
-The suite is `packages/tenancy/src/tenant.test.ts` (16 tests). It uses a real PostgreSQL database, the real runtime and two projects. Next to it, `scoped-adapter.test.ts` has 18 unit tests. Both run in CI against PostgreSQL 18. Every statement Drizzle sends is recorded.
+The suite is `packages/tenancy/src/tenant.test.ts` (17 tests). It uses a real PostgreSQL database, the real runtime and two projects. Next to it, `scoped-adapter.test.ts` has 18 unit tests. Both run in CI against PostgreSQL 18. Every statement Drizzle sends is recorded.
 
 | # | Criterion | Result | Shown by |
 |---|---|---|---|
@@ -41,7 +41,7 @@ The suite is `packages/tenancy/src/tenant.test.ts` (16 tests). It uses a real Po
 | 2 | Every adapter call carries the right `projectId`; the database refuses cross-project references | **Pass** | Checked per statement, which is stricter than per adapter call: every SQL statement sent to `identity` in the whole suite names exactly one project and filters on `project_id`, including joins and the rate limiter. PostgreSQL's refusals are in `packages/db/src/migrations.test.ts` |
 | 3 | Per-project discovery and JWKS; `openid-client` and Auth.js complete code + PKCE against A; ID token verifies only with A's keys; refresh works | **Pass** | Issuer, endpoints and keys differ per project; no `kid` is shared. `openid-client` 6.9.1: authorization code + PKCE S256 + state + nonce, ID token (RS256, 1 h), UserInfo, refresh rotation, and reuse of an old refresh token revoking the family. Auth.js (`@auth/core` 0.41.3): full sign-in with PKCE, state and nonce, ending in an Auth.js session with the user's email. The ID token fails verification with B's keys or B's issuer |
 | 4 | A token or session from A is refused by B | **Pass** | A's access token at B's UserInfo: 401. A's client at B's token and introspection endpoints: `invalid_client`. A's `client_id` at B's authorize endpoint gets no code. A's session cookie at B: no session |
-| 5 | Runs on a Vercel preview (Node runtime) with Argon2id; instance build time measured | **Waiting for task 1.5** | Local measurements below. The preview needs the owner's Vercel projects |
+| 5 | Runs on a Vercel preview (Node runtime) with Argon2id; instance build time measured | **Pass** | `packages/tenancy/scripts/smoke.ts` against https://ezauth-auth.vercel.app: Vercel Hobby, Node 26 runtime, functions in `sin1`, Neon Free in Singapore. It ran on a production deployment, the same build a preview runs. The 14 checks run over real HTTP: sign-up with Argon2id, the 403 before verification, email verification, the session cookie, then code + PKCE with `openid-client`, the ID token verified against the deployed JWKS, UserInfo, and refresh rotation with the old token refused. The script deletes what it creates. Timings below come from the `Server-Timing` header |
 
 Local timings on the development Mac (Intel Core i5, Node 26.14.0), three runs:
 
@@ -52,6 +52,18 @@ Local timings on the development Mac (Intel Core i5, Node 26.14.0), three runs:
 | First request to a fresh instance (discovery) | 2–3 ms |
 | First JWKS request (generates and stores the RSA-2048 key pair, once per project) | 35–68 ms |
 
+On Vercel (`sin1`, Neon pooled connection in Singapore, 2026-12-07):
+
+| Step | Time |
+|---|---|
+| Resolving a project on a fresh function instance: the project query, a new database connection, then the instance build | 27–130 ms |
+| Resolving a project from the instance cache | 2.8–24 ms, usually under 4 ms |
+| Sign-up (Argon2id hash and the database writes) | 78 ms |
+| Sign-in refused until the email is verified (includes the Argon2id check) | 45 ms |
+| First JWKS request (key pair generated and stored) | 69 ms |
+| Later JWKS requests | 7–14 ms |
+| Discovery | 7–20 ms. Better Auth sends `Cache-Control: public, max-age=15`, so Vercel's CDN answers repeats for 15 s (`x-vercel-cache: HIT`) |
+
 ## What the spike found, and what changed
 
 1. **Better Auth's input parser demands `required` fields before the adapter runs.** Sign-up failed with "projectId is required". `tenancyPlugin` now declares `projectId` as `required: false`, still with `input: false` and `returned: false`. The database still requires it (`NOT NULL`, composite keys), and the scoped adapter sets it on every write.
@@ -61,7 +73,7 @@ Local timings on the development Mac (Intel Core i5, Node 26.14.0), three runs:
    - `createOAuthClient` calls the registration endpoint in process, with an initial access token that each instance generates at random and never sends anywhere;
    - the client is owned by the project (`reference_id` = project ID);
    - open and session-backed registration are refused, and a forged token gets 401.
-   The cost: discovery now lists a `registration_endpoint` that always answers 401 over HTTP. When the hosted auth app's route handler is written (Phase 3), it also refuses `/oauth2/register`. Architecture §5 records this.
+   The cost: discovery lists a `registration_endpoint` that no outside caller can use. The hosted auth app's route handler (`handleProjectRequest` in `packages/tenancy/src/http.ts`) refuses `/oauth2/register` over HTTP with 404, in every spelling of the path. Architecture §5 records this.
 5. **ID tokens carried no profile claims.** The plugin puts email and name only in UserInfo, but Auth.js reads the profile from the ID token. `customIdTokenClaims` now adds `email`, `email_verified`, `name` and `picture`, according to the granted scopes.
 6. **Registration cannot set `skip_consent`.** Every client currently sees the consent step. How first-party applications skip it is decided in Phase 4 (the consent page or an update path).
 7. **Better Auth's runtime schema check cannot see a wrapped adapter.** The check is registered against the adapter object, and the Proxy is a different object. `packages/db/src/schema.test.ts` runs the same check in CI.
@@ -76,7 +88,6 @@ Two things checked that needed no change:
 - Every Better Auth upgrade re-runs the tenancy suite. A new adapter method is refused until the scoped adapter knows it, and an unscoped statement fails the suite.
 - The fallback stays documented in Architecture §4.6 but is not planned.
 - Open items:
-  - criterion 5 (task 1.5);
-  - refusing `/oauth2/register` in the hosted app (Phase 3);
+  - previews use the production database until each preview gets its own Neon branch (task 1.5, Architecture §6.4);
   - consent for first-party applications (Phase 4);
   - the OpenID conformance suite (Phase 7).

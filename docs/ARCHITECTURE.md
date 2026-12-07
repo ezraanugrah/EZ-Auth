@@ -165,7 +165,7 @@ The spike passes when all of these hold, with evidence:
 4. A token or session from project A is refused by project B.
 5. It runs on a Vercel preview deployment (Node runtime) with Argon2id, with instance build time measured.
 
-**Result (2026-12-07):** criteria 1–4 pass; criterion 5 waits for the Vercel preview (task 1.5). Evidence and findings: [ADR 002](adr/002-auth-engine-and-tenant-runtime.md).
+**Result (2026-12-07):** all five criteria pass; criterion 5 on the Vercel deployment of task 1.5 (§6.4). Evidence and findings: [ADR 002](adr/002-auth-engine-and-tenant-runtime.md).
 
 **Fallback if it fails:** `oidc-provider` (one Provider per project issuer, created lazily and cached) as the protocol layer. Better Auth, with the same scoped adapter, still handles the hosted sign-in pages and the end-user session that the provider's interactions use. Only the OAuth endpoints change; the database design and the UI stay.
 
@@ -183,7 +183,7 @@ The spike passes when all of these hold, with evidence:
 | Subject (`sub`) | Public (the project's user ID); pairwise available later | Developers expect a stable user ID |
 | Consent | Skipped for the project's own first-party applications; shown for third-party ones. For now every client sees it: registration cannot set `skip_consent`, so the mechanism is decided in Phase 4 | The developer already owns the relationship with its users |
 | Logout | RP-initiated logout (`end_session_endpoint`); back-channel logout later | Standard for web apps |
-| Client registration | Clients are created in the console only. Technically they go through RFC 7591 *protected* registration: the runtime holds a random initial access token per instance and never sends it out. Open and session-backed registration are refused, and end users cannot manage clients (`clientPrivileges` refuses all). Discovery lists `registration_endpoint`, which answers 401; the hosted app also refuses `/oauth2/register` over HTTP (Phase 3) | The plugin's admin API needs an end-user session, which console developers do not have (ADR 002) |
+| Client registration | Clients are created in the console only. Technically they go through RFC 7591 *protected* registration: the runtime holds a random initial access token per instance and never sends it out. Open and session-backed registration are refused, and end users cannot manage clients (`clientPrivileges` refuses all). Discovery lists `registration_endpoint`, but the hosted app refuses `/oauth2/register` over HTTP with 404 | The plugin's admin API needs an end-user session, which console developers do not have (ADR 002) |
 | ID token claims | `sub`, `iss`, `aud`, `nonce`, `at_hash`, `auth_time`, plus `email`, `email_verified`, `name` and `picture` for the granted scopes | Auth.js and other clients read the profile from the ID token |
 
 Developers integrate with any OIDC client. The [Roadmap](ROADMAP.md) (Phase 5) adds `@ezauth/nextjs`, a thin SDK on `openid-client` with an encrypted session cookie (jose), route handlers and a `proxy.ts` helper for Next.js 16.
@@ -195,8 +195,8 @@ Developers integrate with any OIDC client. The [Roadmap](ROADMAP.md) (Phase 5) a
 | Environment | Console and hosted auth | Database | Email |
 |---|---|---|---|
 | Local | `next dev` on the Mac (ports 3000 and 3001) | Postgres.app 18 (`ezauth_dev`, `ezauth_test`) | Printed to the terminal |
-| Preview (every pull request) | Vercel preview deployments | Neon branch per preview (free plan: 10 branches per project) | Printed or Resend test mode |
-| Production (after the owner approves a launch) | Vercel production, own domain | Neon main branch, Singapore | Resend with the owner's domain |
+| Preview (every pull request) | Vercel preview deployments | Planned: a Neon branch per preview (free plan: 10 branches per project). For now, the production database (§6.4) | Printed or Resend test mode |
+| Production | Since 2026-12-07, a development deployment on `*.vercel.app` (§6.4). Launch, with the owner's domain, needs the owner | Neon `ezauth-db` main branch, Singapore | None yet: verification links are neither sent nor logged. Later Resend with the owner's domain |
 
 ### 6.2 Vercel limitations and how the design handles them
 
@@ -218,6 +218,24 @@ Developers integrate with any OIDC client. The [Roadmap](ROADMAP.md) (Phase 5) a
 
 - **Own domain** (for example `ezauth.dev`, about USD 10–20 a year): console at `console.<domain>`, hosted auth at `<projectRef>.auth.<domain>` with a wildcard on Vercel DNS, email from `mail.<domain>`.
 - **Custom domains per project** (`auth.customer.com`, CNAME to EZ Auth) through Vercel's Domains API. The number of domains per Vercel project depends on the plan; this is checked before that phase.
+
+### 6.4 Current setup
+
+Set up on 2026-12-07 at the owner's request, with the owner's Vercel account:
+
+| Item | Setting |
+|---|---|
+| Vercel projects | Team `anugrahniezra`. `ezauth-console` (root `apps/console`) at https://ezauth-console.vercel.app and `ezauth-auth` (root `apps/auth`) at https://ezauth-auth.vercel.app. Both are on Hobby with Node 26.x and the Next.js preset |
+| Deployments | Both projects are connected to the GitHub repository. Every push to `main` deploys both apps to production, so `main` must always build. Other branches get preview deployments |
+| Build | `vercel.json` in each app sets `regions: ["sin1"]` and `installCommand: "cd ../.. && npm ci --include=dev"`. The install runs from the workspace root's lockfile and keeps the dev dependencies that `next build` needs, such as TypeScript; the default install left them out |
+| Database | Neon Free `ezauth-db` (Singapore, PostgreSQL 18), added through Vercel's Neon integration. The apps read only `DATABASE_URL`, the pooled endpoint. The integration also adds `DATABASE_URL_UNPOOLED` and many `PG*`, `POSTGRES_*`, `NEON_*` and `AWS_*` variables that EZ Auth does not use. Migrations run from a developer machine against `DATABASE_URL_UNPOOLED` (`npm run db:migrate`), never during a build |
+| Environment of `ezauth-auth` | `EZAUTH_SECRET`: a sensitive variable, with different values for Production and Preview. `AUTH_URL`: `https://ezauth-auth.vercel.app` in Production; a preview falls back to its own URL. `DATABASE_URL`: from the integration. The console needs no variables yet |
+| Demo project | `p_ab1672c5d9c3147c` ("EZ Auth Demo"), which `packages/tenancy/scripts/smoke.ts` uses to check the deployment end to end |
+
+Known gaps, which need the owner in the Vercel and Neon dashboards:
+- **Previews share the production database.** The integration gives Production, Preview and Development the same `DATABASE_URL`. Previews use a different `EZAUTH_SECRET`, so they cannot decrypt the projects' signing keys stored there. The fix is the integration's preview branching, which gives each preview its own Neon branch.
+- **`DATABASE_URL` is a plain variable, not a sensitive one,** because the integration manages it (§6.2 and Security §3.4 expect sensitive variables).
+- **No email provider yet.** End users of the live deployment cannot verify their email until an email provider is set up. Resend needs the owner's domain ([PRD D5](PRD.md#10-decisions-for-the-owner)).
 
 ## 7. Technology and versions
 

@@ -79,6 +79,11 @@ The profile is in [Architecture §5](ARCHITECTURE.md#5-oauth-21--openid-connect-
 | Developers' GitHub/Google client secrets | `console.social_connection` | Encrypted (JWE); decrypted only inside the auth app when building the project's instance |
 | `DATABASE_URL`, `RESEND_API_KEY`, GitHub OAuth secret of the console | Vercel sensitive env vars | Separate values for Preview and Production; never prefixed `NEXT_PUBLIC_` |
 
+Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-current-setup)):
+- `EZAUTH_SECRET` is a sensitive variable with separate values for Production and Preview.
+- `DATABASE_URL` comes from the Neon integration. It is a plain variable, shared by every environment. Making it sensitive and giving previews their own database branch is open in task 1.5.
+- `EZAUTH_ENCRYPTION_KEYS` and `RESEND_API_KEY` are not set, because nothing uses them yet.
+
 ### 3.5 HTTP security headers (both apps)
 
 - `Content-Security-Policy` with per-request nonces, `default-src 'self'`, `frame-ancestors 'none'`, `form-action 'self'` plus the project's registered redirect origins on hosted pages.
