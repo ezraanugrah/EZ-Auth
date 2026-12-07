@@ -2,7 +2,17 @@
 
 **Authentication made easy.**
 
-> **Status: Phase 1 — foundations (in progress).** The plan was approved on 2026-12-07. A development deployment runs on Vercel: the [console](https://ezauth-console.vercel.app) (landing page only) and the [hosted auth app](https://ezauth-auth.vercel.app), which has each project's OIDC endpoints but no sign-in pages yet. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Phase 2 — developer accounts and teams (in progress).** Phases 0 and 1 were approved on 2026-12-07. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Live deployment
+
+A development deployment runs on Vercel (functions in Singapore, Neon PostgreSQL in Singapore). Every push to `main` deploys it.
+
+| App | Link | What works today |
+|---|---|---|
+| Console | **https://ezauth-console.vercel.app** | Developer sign-up, email verification, sign-in, sign-out and password reset. Verification emails are not delivered yet, so a new sign-up cannot finish on the live site. |
+| Hosted auth | **https://ezauth-auth.vercel.app** | Each project's OAuth 2.1 / OpenID Connect endpoints: discovery, JWKS, authorize with PKCE, token, userinfo, refresh-token rotation. Example: the [demo project's discovery document](https://ezauth-auth.vercel.app/p/p_ab1672c5d9c3147c/.well-known/openid-configuration). Hosted sign-in pages come in Phase 4. |
+| Hosted auth (mirror) | https://ez-auth.vercel.app | The same hosted auth app, deployed from a second Vercel project. |
 
 EZ Auth is a hosted authentication platform for developers who build with **GitHub, Vercel and Next.js**. It is inspired by Clerk, Auth0 and Better Auth.
 
