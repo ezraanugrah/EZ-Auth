@@ -42,7 +42,7 @@ Sizes are rough (S ≈ a few days, M ≈ 1–2 weeks, L ≈ 2–3 weeks of focus
 | Task | Acceptance criteria |
 |---|---|
 | 1.1 Monorepo ✅ 2026-12-07 | `apps/console`, `apps/auth`, `packages/*` per [Architecture §3](ARCHITECTURE.md#3-components). TypeScript strict; Biome; Vitest. Exact versions in the lockfile (TypeScript 7 or 6 decided by whether `next build` type-checks). `.gitignore` and `.env.example`; env validated with zod at start-up |
-| 1.2 CI | GitHub Actions: lint, type-check, tests against a PostgreSQL 18 service, build of both apps, `npm audit`. Actions pinned to SHAs, read-only token. Dependabot for npm and actions. Green on the first push |
+| 1.2 CI ✅ 2026-12-07 | GitHub Actions: lint, type-check, tests against a PostgreSQL 18 service, build of both apps, `npm audit`. Actions pinned to SHAs, read-only token. Dependabot for npm and actions. Green on the first push (run 47766906168, 47 s) |
 | 1.3 Database package | Drizzle schema for `console` and `identity` ([Database](DATABASE.md)); migrations apply to an empty local database; composite keys present |
 | 1.4 **Spike: tenant runtime** | All five go/no-go criteria of [Architecture §4.6](ARCHITECTURE.md#46-phase-1-spike-gono-go) pass with evidence. Otherwise the fallback is chosen and recorded. ADR 002 written either way |
 | 1.5 Cloud setup (owner) | The owner creates or connects Vercel (two Hobby projects, region `sin1`) and Neon Free (Singapore). Preview deployments of both apps build from pull requests. Secrets only in Vercel's sensitive env vars |
