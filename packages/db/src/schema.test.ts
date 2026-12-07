@@ -21,7 +21,7 @@ const projectIdOnEveryModel = {
   schema: Object.fromEntries(
     Object.keys(identityAuthSchema).map((model) => [
       model,
-      { fields: { projectId: { type: "string", required: true, input: false } } },
+      { fields: { projectId: { type: "string", required: false, input: false } } },
     ]),
   ),
 } as BetterAuthPlugin

@@ -1,7 +1,12 @@
+import type { Logger } from "drizzle-orm"
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres"
 import pg from "pg"
+import { identityQuerySchema } from "./schema/index.ts"
 
 export type Database = NodePgDatabase
+
+/** A database for the tenant runtime: it knows the project tables and their relations (for joins). */
+export type IdentityDatabase = NodePgDatabase<typeof identityQuerySchema>
 
 export interface DbOptions {
   /** Pool size per process. Serverless functions keep it small (Neon's pooled endpoint does the rest). */
@@ -20,4 +25,9 @@ export function createDb(connectionString: string, options: DbOptions = {}): { d
     application_name: options.applicationName ?? "ezauth",
   })
   return { db: drizzle({ client: pool }), pool }
+}
+
+/** The tenant runtime's view of a pool: project tables and relations, optionally logging every statement. */
+export function identityDatabase(pool: pg.Pool, options: { logger?: Logger } = {}): IdentityDatabase {
+  return drizzle({ client: pool, schema: identityQuerySchema, logger: options.logger })
 }

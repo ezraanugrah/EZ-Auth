@@ -61,6 +61,9 @@ The profile is in [Architecture §5](ARCHITECTURE.md#5-oauth-21--openid-connect-
 - Redirect URIs match exactly. `localhost` only on development projects, no wildcards.
 - `state` and `nonce` are required and checked.
 - Refresh tokens rotate; presenting a used one revokes the whole family.
+- End users cannot create, read, update or delete OAuth clients or resources: `clientPrivileges` and `resourcePrivileges` refuse every request. Without them, `@better-auth/oauth-provider` lets any signed-in user manage clients.
+- Client registration only works with the initial access token that the tenant runtime holds in memory (random per instance, compared in constant time). Open and session-backed registration answer 401 ([ADR 002](adr/002-auth-engine-and-tenant-runtime.md)).
+- Client secrets, access tokens and refresh tokens are stored hashed (the plugin's defaults).
 - Access tokens last 15 minutes; ID tokens 1 hour; authorization codes 60 seconds and single-use.
 - The OpenID Foundation conformance suite (Basic OP profile) runs against a test project before launch (Roadmap Phase 7).
 
@@ -95,6 +98,9 @@ The profile is in [Architecture §5](ARCHITECTURE.md#5-oauth-21--openid-connect-
 
 Counters live in Postgres (serverless functions share nothing in memory). The console uses Better Auth's database storage. Each project counts in `identity.rate_limit` with one atomic upsert per request (Better Auth `rateLimit.customStorage`), so concurrent requests cannot all pass a stale read. Vercel's firewall adds IP-level protection in front.
 
+- The Phase 1.4 runtime still uses Better Auth's default rules. The values in the table are configured with the hosted pages in Phase 3.
+- Limits are per IP and the IP comes from `X-Forwarded-For`, which Vercel sets. On any other host, the proxy must set that header and `advanced.ipAddress` must name it. Otherwise every client shares one bucket.
+
 ### 3.7 Logging and audit
 
 - Never logged: passwords, tokens, codes, secrets, full cookies, `Authorization` headers. Emails are masked in logs.
@@ -121,7 +127,7 @@ Counters live in Postgres (serverless functions share nothing in memory). The co
 | Level | What |
 |---|---|
 | Unit | Token lifetimes, redirect URI matching, cookie settings, encryption round-trips, key rotation |
-| Integration (real Postgres) | Isolation suite across two projects with a shared email; refresh-token reuse revokes the family; rate limits answer 429 |
+| Integration (real Postgres) | `packages/tenancy/src/tenant.test.ts`: two projects with a shared email. It covers accounts, sessions, deletion, OIDC with `openid-client` and Auth.js, refresh reuse revoking the family, cross-project refusals, and rate limits answering 429. It also checks that every SQL statement to `identity` names the right project |
 | End-to-end (Playwright) | The example Next.js app signs in with password and GitHub through a project, refreshes, signs out |
 | Conformance | OpenID Foundation conformance suite, Basic OP profile, before launch |
 | Review | Threat model revisited at the end of each phase; a security checklist before launch |

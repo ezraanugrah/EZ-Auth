@@ -99,6 +99,8 @@ CREATE TABLE identity.session (
 - **Tests** (`packages/db/src/*.test.ts`):
   - `schema.test.ts` (no database): Better Auth's own schema check passes for both schemas and catches a missing table; every identity table has `project_id NOT NULL` with a cascading FK; every unique key, index and primary key starts with `project_id`; every reference between identity tables is composite.
   - `migrations.test.ts` (real PostgreSQL): migrations apply to an empty database and again as a no-op; the same email in two projects is accepted and twice in one is refused; a session, account or refresh token pointing at another project's user, client or session is refused; deleting a session nulls only `session_id`; deleting a user or project removes their rows and nothing of the other project.
+- **Joins:** Better Auth asks for a session with its user and a user with their accounts. The tenant runtime runs these as native joins through Drizzle relations on `(project_id, …)` (`src/schema/identity-relations.ts`, exported in `identityQuerySchema`), so joined rows are filtered by project in SQL too. The runtime's database comes from `identityDatabase(pool)`. Relations are not part of the migrations.
+- `packages/tenancy/src/tenant.test.ts` runs Better Auth flows for two projects on the real database. It checks that every statement sent to `identity` names exactly one project ([ADR 002](adr/002-auth-engine-and-tenant-runtime.md)).
 - **Row-level security** is not used in the MVP: it needs a per-transaction setting, and Better Auth's adapter calls do not all run in transactions on pooled connections. The scoped adapter, the constraints above and the isolation test cover it. RLS is reconsidered in the hardening phase.
 
 ## 5. Retention and cleanup

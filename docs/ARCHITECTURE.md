@@ -102,39 +102,38 @@ Everything is under the project's path until custom domains exist (§6.3):
 
 ### 4.2 Building a project's auth instance
 
+Implemented in `packages/tenancy/src/project-auth.ts` (Phase 1.4, [ADR 002](adr/002-auth-engine-and-tenant-runtime.md)). Shortened:
+
 ```ts
-// packages/tenancy — sketch, not final code
-export async function projectAuth(projectRef: string) {
-  const project = await loadProjectConfig(projectRef)        // one indexed query, includes configVersion
-  return cache.getOrCreate(`${project.id}:${project.configVersion}`, () =>
-    betterAuth({
-      baseURL: issuerBaseUrl(project),                         // per-project URL
-      secret: deriveProjectSecret(project.id),                 // HKDF from EZAUTH_SECRET (node:crypto)
-      database: scopedAdapter(drizzleAdapter(db, { provider: "pg", schema: identityAuthSchema }), project.id),
-      emailAndPassword: { enabled: project.methods.password, requireEmailVerification: true,
-                          password: { hash: argon2id.hash, verify: argon2id.verify } },
-      socialProviders: decryptSocialConnections(project),      // developer's own credentials
-      plugins: [tenancyPlugin(), jwt({ jwks: { keyPairConfig: { alg: "RS256" } } }), oauthProvider({ /* §5 */ })],
-      rateLimit: { enabled: true, customStorage: projectRateLimits(project.id) }, // atomic upsert, ADR 012
-      advanced: { cookiePrefix: `ez_${project.ref}`, database: { generateId: newId } },  // UUIDv7, ADR 011
-      telemetry: { enabled: false },
-    }),
-  )
-}
+betterAuth({
+  baseURL: authUrl, basePath: `/p/${project.ref}`,                // issuer <AUTH_URL>/p/<ref>
+  secret: deriveSecret(masterSecret, project.id, "better-auth-secret:v1"), // HKDF (node:crypto)
+  database: scopedAdapter(drizzleAdapter(db, { provider: "pg", schema: identityAuthSchema }), project.id),
+  emailAndPassword: { enabled: project.passwordEnabled, requireEmailVerification: true,
+                      password: { hash: hashPassword, verify: … } },        // Argon2id
+  plugins: [tenancyPlugin(), jwt({ jwks: { keyPairConfig: { alg: "RS256" } } }), oauthProvider({ /* §5 */ })],
+  rateLimit: { enabled: true, customStorage: projectRateLimitStorage(db, project.id) }, // ADR 012
+  advanced: { cookiePrefix: `ez_${project.ref}`, defaultCookieAttributes: { path: `/p/${project.ref}` },
+              database: { generateId: () => newId(), joins: true } },   // UUIDv7 (ADR 011); scoped joins
+  telemetry: { enabled: false },
+})
 ```
 
-- **Cache:** an LRU of built instances per warm function (Vercel's Fluid compute reuses instances). Editing a project's settings bumps `configVersion`, so the next request builds a fresh instance. Nothing depends on the cache for correctness.
+`createTenantRuntime` resolves a ref to its instance; `db` comes from `identityDatabase(pool)` so that Better Auth's joins run through the composite relations (§4.3). Social providers are added in Phase 3.
+
+- **Cache:** an LRU of built instances per warm function (50 per process; Vercel's Fluid compute reuses instances). Editing a project's settings bumps `configVersion`, so the next request builds a fresh instance. Nothing depends on the cache for correctness.
 - **Secrets:** each project's Better Auth secret is derived with HKDF from one master secret. Cookies and encrypted keys of one project mean nothing to another.
 
 ### 4.3 Scoped database access
 
 Isolation is enforced twice:
 
-1. **In the adapter.** `scopedAdapter` wraps Better Auth's Drizzle adapter. Every `create` gets `projectId`; every `findOne`, `findMany`, `update`, `delete` and `count` gets `projectId = <project>` added to its `where`. A small `tenancyPlugin` declares `projectId` on every Better Auth model, so Better Auth and its plugins carry the field.
+1. **In the adapter.** `scopedAdapter` wraps Better Auth's Drizzle adapter. Every `create` gets `projectId`; every `findOne`, `findMany`, `count`, `update`, `delete` and atomic operation gets `projectId = <project>` added to its `where`. Callers cannot set or filter on `projectId` themselves, and an adapter method the wrapper does not know is refused. A small `tenancyPlugin` declares `projectId` on every Better Auth model (`required: false` for Better Auth's input parser; the database requires it).
+   Joins (a session with its user, a user with their accounts) run natively, through Drizzle relations on `(project_id, …)`. Without that, Better Auth fetches joined rows with a second lookup that bypasses the wrapper.
    Better Auth's rate limiter is the one exception: plugins cannot add fields to its `rateLimit` model. Each project instance gets a `rateLimit.customStorage` instead, which counts in `identity.rate_limit` keyed by `(project_id, key)` with one atomic upsert (ADR 012).
 2. **In PostgreSQL.** Every identity table has `project_id NOT NULL`. Uniqueness is per project (`UNIQUE (project_id, email)`), and child rows point at parents with **composite foreign keys** (`(project_id, user_id) → user(project_id, id)`). A row of project A can never reference a row of project B, even if code were wrong. See [Database §4](DATABASE.md#4-tenant-isolation-in-the-schema).
 
-A test runs every flow (sign-up, sign-in, social, reset, OAuth, logout) for two projects that share an email and asserts that every adapter call carried the right `projectId`.
+`packages/tenancy/src/tenant.test.ts` runs the flows for two projects that share an email and asserts that every SQL statement sent to `identity` names the right project. It covers sign-up, verification, sign-in, sessions, deletion, OAuth with `openid-client` and Auth.js, refresh and rate limits. Social sign-in, reset and logout join it in Phase 3.
 
 ### 4.4 Why not the alternatives
 
@@ -153,7 +152,7 @@ A test runs every flow (sign-up, sign-in, social, reset, OAuth, logout) for two 
 | Better Auth is not designed for per-request instances or project-scoped adapters | Phase 1 spike with go/no-go criteria (§4.6); the adapter is Better Auth's public extension point; upgrades re-run the isolation test |
 | `@better-auth/oauth-provider` is younger than `oidc-provider` and not OpenID Certified | Run the OpenID Foundation's conformance suite (Basic OP profile) in Phase 7 and fix or report gaps |
 | Better Auth was acquired by Vercel (July 2026) | It stays MIT-licensed; a fork is possible; our data model and our customers' integrations (standard OIDC) do not depend on it |
-| Instance build cost on cold starts | Measured in the spike; target under 50 ms per project build, cached afterwards |
+| Instance build cost on cold starts | Measured in the spike: about 3 ms per build, plus 35–68 ms once per project to generate its RSA key (ADR 002); cached afterwards |
 | Better Auth 1.8 is in beta with renamed options | Pin 1.7 exactly; upgrade deliberately with the isolation and OIDC test suites |
 
 ### 4.6 Phase 1 spike: go/no-go
@@ -165,6 +164,8 @@ The spike passes when all of these hold, with evidence:
 3. Each project serves its own discovery document and JWKS. `openid-client` and Auth.js both complete authorization code + PKCE against project A. The ID token verifies only with A's keys, and refresh works.
 4. A token or session from project A is refused by project B.
 5. It runs on a Vercel preview deployment (Node runtime) with Argon2id, with instance build time measured.
+
+**Result (2026-12-07):** criteria 1–4 pass; criterion 5 waits for the Vercel preview (task 1.5). Evidence and findings: [ADR 002](adr/002-auth-engine-and-tenant-runtime.md).
 
 **Fallback if it fails:** `oidc-provider` (one Provider per project issuer, created lazily and cached) as the protocol layer. Better Auth, with the same scoped adapter, still handles the hosted sign-in pages and the end-user session that the provider's interactions use. Only the OAuth endpoints change; the database design and the UI stay.
 
@@ -180,9 +181,10 @@ The spike passes when all of these hold, with evidence:
 | Refresh token | Opaque, rotated on every use, 30 days by default; reuse of an old one revokes the family | Limits stolen-token damage |
 | Scopes | `openid`, `profile`, `email`, `offline_access` | Standard claims only in the MVP |
 | Subject (`sub`) | Public (the project's user ID); pairwise available later | Developers expect a stable user ID |
-| Consent | Skipped for the project's own first-party applications; shown for third-party ones | The developer already owns the relationship with its users |
+| Consent | Skipped for the project's own first-party applications; shown for third-party ones. For now every client sees it: registration cannot set `skip_consent`, so the mechanism is decided in Phase 4 | The developer already owns the relationship with its users |
 | Logout | RP-initiated logout (`end_session_endpoint`); back-channel logout later | Standard for web apps |
-| Dynamic client registration | Off | Clients are created in the console only |
+| Client registration | Clients are created in the console only. Technically they go through RFC 7591 *protected* registration: the runtime holds a random initial access token per instance and never sends it out. Open and session-backed registration are refused, and end users cannot manage clients (`clientPrivileges` refuses all). Discovery lists `registration_endpoint`, which answers 401; the hosted app also refuses `/oauth2/register` over HTTP (Phase 3) | The plugin's admin API needs an end-user session, which console developers do not have (ADR 002) |
+| ID token claims | `sub`, `iss`, `aud`, `nonce`, `at_hash`, `auth_time`, plus `email`, `email_verified`, `name` and `picture` for the granted scopes | Auth.js and other clients read the profile from the ID token |
 
 Developers integrate with any OIDC client. The [Roadmap](ROADMAP.md) (Phase 5) adds `@ezauth/nextjs`, a thin SDK on `openid-client` with an encrypted session cookie (jose), route handlers and a `proxy.ts` helper for Next.js 16.
 
@@ -233,6 +235,7 @@ Latest on npm on 2026-12-07; Phase 1 pins exact versions in `package-lock.json`.
 | Password hashing | `@node-rs/argon2` | 2.2.2 | Prebuilt for `linux-x64-gnu` and `linux-arm64-gnu` (Vercel) and macOS x64 (the Mac) |
 | JOSE | `jose` | 6.3.0 | |
 | OIDC client (SDK, tests) | `openid-client` | 6.9.1 | |
+| Relying-party check (tests only) | `@auth/core` (Auth.js) | 0.41.3 | Used in the tenancy suite to prove an Auth.js app can sign in through a project |
 | ORM and migrations | `drizzle-orm` + `drizzle-kit` | 0.45.4 + 0.31.11 | Better Auth's Drizzle adapter accepts `^0.45.2` and 1.0 RCs. Drizzle 1.0 is at RC 6: Phase 1 decides whether to start on 1.0 |
 | Postgres driver | `pg` | 8.23.1 | Works with Neon's pooled endpoint and local Postgres |
 | Database | PostgreSQL | 18 locally; 17 or 18 on Neon | UUIDv7 generated in the app, so either version works |
@@ -270,7 +273,7 @@ Each accepted decision gets a file in `docs/adr/` when it is implemented.
 | # | Decision | Status |
 |---|---|---|
 | 001 | Per-project user pools; the project is the isolation unit | Proposed (owner decision D1) |
-| 002 | Better Auth + `@better-auth/oauth-provider` as the auth engine, behind a tenant runtime; `oidc-provider` as the fallback | Proposed, confirmed by the Phase 1 spike |
+| 002 | Better Auth + `@better-auth/oauth-provider` as the auth engine, behind a tenant runtime; `oidc-provider` as the fallback | Accepted 2026-12-07 on spike criteria 1–4; criterion 5 waits for task 1.5 ([ADR](adr/002-auth-engine-and-tenant-runtime.md)) |
 | 003 | Shared tables with `project_id`, composite keys and a scoped adapter | Proposed |
 | 004 | Two Next.js apps (console, hosted auth) on separate origins, one npm-workspaces monorepo | Proposed |
 | 005 | PostgreSQL with Drizzle; Neon for cloud environments; no vendor-specific database features | Accepted, implemented in Phase 1.3 ([ADR](adr/005-postgresql-with-drizzle.md)) |
@@ -280,4 +283,4 @@ Each accepted decision gets a file in `docs/adr/` when it is implemented.
 | 009 | Stored secrets (social credentials) encrypted as JWE with a versioned key from the environment | Proposed |
 | 010 | No custom cryptography or protocol code; only maintained libraries | Owner's rule |
 | 011 | Text IDs (UUIDv7 strings) in tables Better Auth writes, uuid IDs in EZ Auth's own tables | Accepted, implemented in Phase 1.3 ([ADR](adr/011-database-identifiers.md)) |
-| 012 | Project rate limits counted in `identity.rate_limit` through Better Auth's `rateLimit.customStorage`, one atomic upsert per request | Accepted in Phase 1.3 (table); implemented with the tenancy package in Phase 1.4 |
+| 012 | Project rate limits counted in `identity.rate_limit` through Better Auth's `rateLimit.customStorage`, one atomic upsert per request | Accepted in Phase 1.3 (table); implemented in Phase 1.4 (`packages/tenancy/src/rate-limit.ts`) |

@@ -44,7 +44,8 @@ EZ Auth (*Authentication made easy*) is a hosted, multi-project authentication p
   - Never query identity tables without it.
   - Never bypass the scoped adapter in `packages/tenancy`.
   - The database's composite keys must stay.
-  - Any change to auth flows re-runs the two-project isolation suite.
+  - Any change to auth flows re-runs the two-project isolation suite (`packages/tenancy/src/tenant.test.ts`), which fails on any `identity` statement without the right `project_id`.
+  - The tenant runtime's database comes from `identityDatabase(pool)`, so Better Auth's joins stay scoped.
 - Only `packages/tenancy` builds Better Auth instances for projects. Only `packages/crypto` calls `jose` / `node:crypto` for stored secrets, key derivation and token hashing.
 - OAuth profile ([Architecture §5](docs/ARCHITECTURE.md#5-oauth-21--openid-connect-profile)):
   - PKCE S256 is required for every client.
