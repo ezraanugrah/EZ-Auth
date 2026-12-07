@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { createApiKey, createSecretBox, deriveSecret, hashToken, randomToken, safeEqual } from "./index.ts"
+import {
+  createApiKey,
+  createSecretBox,
+  deriveSecret,
+  hashToken,
+  newId,
+  randomToken,
+  safeEqual,
+} from "./index.ts"
 
 const key = (byte: number) => Buffer.alloc(32, byte).toString("base64url")
 
@@ -65,5 +73,17 @@ describe("createApiKey", () => {
     expect(apiKey.prefix).toBe(apiKey.key.slice(0, 14))
     expect(apiKey.hash).toBe(hashToken(apiKey.key))
     expect(apiKey.hash).not.toContain(apiKey.key.slice(6))
+  })
+})
+
+describe("newId", () => {
+  it("returns unique UUIDv7 strings ordered by the millisecond they were made in", async () => {
+    const ids = Array.from({ length: 50 }, () => newId())
+    for (const id of ids)
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(new Set(ids).size).toBe(ids.length)
+    const earlier = newId()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(newId() > earlier).toBe(true)
   })
 })

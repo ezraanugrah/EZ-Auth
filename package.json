@@ -2,7 +2,7 @@
   "name": "ezauth",
   "private": true,
   "type": "module",
-  "description": "EZ Auth \u2014 Authentication made easy.",
+  "description": "EZ Auth — Authentication made easy.",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -17,7 +17,9 @@
     "format": "biome check --write .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "build": "npm run build -w @ezauth/console -w @ezauth/auth"
+    "build": "npm run build -w @ezauth/console -w @ezauth/auth",
+    "db:generate": "npm run db:generate -w @ezauth/db",
+    "db:migrate": "npm run db:migrate -w @ezauth/db"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

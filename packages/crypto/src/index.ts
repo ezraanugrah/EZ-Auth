@@ -2,8 +2,23 @@
  * Thin wrappers over node:crypto and jose. No cryptography is implemented here: every function only
  * calls a standard primitive with fixed, reviewed parameters (docs/SECURITY.md §3.4).
  */
-import { createHash, createSecretKey, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto"
+import {
+  createHash,
+  createSecretKey,
+  hkdfSync,
+  randomBytes,
+  randomUUIDv7,
+  timingSafeEqual,
+} from "node:crypto"
 import { CompactEncrypt, compactDecrypt, decodeProtectedHeader } from "jose"
+
+/**
+ * A new ID for database rows: UUIDv7 (RFC 9562), ordered by creation time to the millisecond (IDs made in
+ * the same millisecond are in random order). IDs are not secrets.
+ */
+export function newId(): string {
+  return randomUUIDv7()
+}
 
 /** A random token of `bytes` bytes (default 256 bits), base64url. */
 export function randomToken(bytes = 32): string {

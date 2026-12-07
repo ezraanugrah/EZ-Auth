@@ -60,6 +60,12 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+      - name: Migrations match the schema
+        # drizzle-kit writes a new migration if the schema changed without one; any new file fails the job.
+        run: |
+          npm run db:generate
+          test -z "$(git status --porcelain packages/db/drizzle)" || { git status --porcelain packages/db/drizzle; exit 1; }
+
       - name: Test
         run: npm test
 

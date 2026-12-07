@@ -93,7 +93,7 @@ The profile is in [Architecture §5](ARCHITECTURE.md#5-oauth-21--openid-connect-
 | Token endpoint | 60 per minute per client |
 | Management API | 100 per minute per API key |
 
-Better Auth's limiter stores counters in Postgres (serverless functions share nothing in memory). Vercel's firewall adds IP-level protection in front.
+Counters live in Postgres (serverless functions share nothing in memory). The console uses Better Auth's database storage. Each project counts in `identity.rate_limit` with one atomic upsert per request (Better Auth `rateLimit.customStorage`), so concurrent requests cannot all pass a stale read. Vercel's firewall adds IP-level protection in front.
 
 ### 3.7 Logging and audit
 
@@ -113,6 +113,7 @@ Better Auth's limiter stores counters in Postgres (serverless functions share no
 - `.gitignore` covers `.env`, `.env.*` (except `.env.example`), `.vercel/`, keys and dumps.
 - The owner turns on **secret scanning with push protection** and **private vulnerability reporting** in the repository settings (free for public repositories).
 - CI has a read-only token, actions pinned to SHAs, and no secrets for pull requests from forks.
+- CI fails on `npm audit` findings of high or critical severity. Accepted moderate finding (2026-12-07): drizzle-kit 0.31 depends on an old esbuild with a development-server flaw (GHSA-67mh-4wv8-2f99). drizzle-kit only generates migrations on developer machines and in CI, never starts esbuild's server, and is not part of either app. Revisit when drizzle-kit 1.0 is stable.
 - Nothing is pushed or deployed during Phase 0. From Phase 1, every push is reviewed for secrets first.
 
 ## 5. Security testing

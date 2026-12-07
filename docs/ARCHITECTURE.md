@@ -110,13 +110,13 @@ export async function projectAuth(projectRef: string) {
     betterAuth({
       baseURL: issuerBaseUrl(project),                         // per-project URL
       secret: deriveProjectSecret(project.id),                 // HKDF from EZAUTH_SECRET (node:crypto)
-      database: scopedAdapter(drizzleAdapter(db, { provider: "pg", schema: identityTables }), project.id),
+      database: scopedAdapter(drizzleAdapter(db, { provider: "pg", schema: identityAuthSchema }), project.id),
       emailAndPassword: { enabled: project.methods.password, requireEmailVerification: true,
                           password: { hash: argon2id.hash, verify: argon2id.verify } },
       socialProviders: decryptSocialConnections(project),      // developer's own credentials
       plugins: [tenancyPlugin(), jwt({ jwks: { keyPairConfig: { alg: "RS256" } } }), oauthProvider({ /* §5 */ })],
-      rateLimit: { enabled: true, storage: "database" },
-      advanced: { cookiePrefix: `ez_${project.ref}`, database: { generateId: uuidv7 } },
+      rateLimit: { enabled: true, customStorage: projectRateLimits(project.id) }, // atomic upsert, ADR 012
+      advanced: { cookiePrefix: `ez_${project.ref}`, database: { generateId: newId } },  // UUIDv7, ADR 011
       telemetry: { enabled: false },
     }),
   )
@@ -131,6 +131,7 @@ export async function projectAuth(projectRef: string) {
 Isolation is enforced twice:
 
 1. **In the adapter.** `scopedAdapter` wraps Better Auth's Drizzle adapter. Every `create` gets `projectId`; every `findOne`, `findMany`, `update`, `delete` and `count` gets `projectId = <project>` added to its `where`. A small `tenancyPlugin` declares `projectId` on every Better Auth model, so Better Auth and its plugins carry the field.
+   Better Auth's rate limiter is the one exception: plugins cannot add fields to its `rateLimit` model. Each project instance gets a `rateLimit.customStorage` instead, which counts in `identity.rate_limit` keyed by `(project_id, key)` with one atomic upsert (ADR 012).
 2. **In PostgreSQL.** Every identity table has `project_id NOT NULL`. Uniqueness is per project (`UNIQUE (project_id, email)`), and child rows point at parents with **composite foreign keys** (`(project_id, user_id) → user(project_id, id)`). A row of project A can never reference a row of project B, even if code were wrong. See [Database §4](DATABASE.md#4-tenant-isolation-in-the-schema).
 
 A test runs every flow (sign-up, sign-in, social, reset, OAuth, logout) for two projects that share an email and asserts that every adapter call carried the right `projectId`.
@@ -272,9 +273,11 @@ Each accepted decision gets a file in `docs/adr/` when it is implemented.
 | 002 | Better Auth + `@better-auth/oauth-provider` as the auth engine, behind a tenant runtime; `oidc-provider` as the fallback | Proposed, confirmed by the Phase 1 spike |
 | 003 | Shared tables with `project_id`, composite keys and a scoped adapter | Proposed |
 | 004 | Two Next.js apps (console, hosted auth) on separate origins, one npm-workspaces monorepo | Proposed |
-| 005 | PostgreSQL with Drizzle; Neon for cloud environments; no vendor-specific database features | Proposed |
+| 005 | PostgreSQL with Drizzle; Neon for cloud environments; no vendor-specific database features | Accepted, implemented in Phase 1.3 ([ADR](adr/005-postgresql-with-drizzle.md)) |
 | 006 | Argon2id for passwords; RS256 per-project signing keys; refresh token rotation | Proposed |
 | 007 | Path-based project URLs until a domain exists; subdomains and custom domains later | Proposed |
 | 008 | Vercel Hobby for development only; Pro decided before launch | Proposed (owner decision D4) |
 | 009 | Stored secrets (social credentials) encrypted as JWE with a versioned key from the environment | Proposed |
 | 010 | No custom cryptography or protocol code; only maintained libraries | Owner's rule |
+| 011 | Text IDs (UUIDv7 strings) in tables Better Auth writes, uuid IDs in EZ Auth's own tables | Accepted, implemented in Phase 1.3 ([ADR](adr/011-database-identifiers.md)) |
+| 012 | Project rate limits counted in `identity.rate_limit` through Better Auth's `rateLimit.customStorage`, one atomic upsert per request | Accepted in Phase 1.3 (table); implemented with the tenancy package in Phase 1.4 |

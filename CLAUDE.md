@@ -70,6 +70,8 @@ From the repository root (npm workspaces):
 | `npm run typecheck` | `tsc --noEmit` in every workspace (TypeScript 7) |
 | `npm test` | Vitest, all packages |
 | `npm run build` | `next build` of both apps |
+| `npm run db:migrate` | Apply migrations to `DATABASE_URL` (from `.env`) |
+| `npm run db:generate` | Turn a schema change in `packages/db/src/schema/` into a new SQL migration (review and commit it) |
 
 Add dependencies with exact versions (`.npmrc` has `save-exact=true`): `npm install <pkg>@<version> -w <workspace>`.
 
@@ -77,7 +79,7 @@ Add dependencies with exact versions (`.npmrc` has `save-exact=true`): `npm inst
 
 - macOS 26.6.2 on an **Intel** Core i5 (x86_64), 16 GB RAM.
 - Node 26.14.0 and npm 11.21 in `~/.local/bin` (first on `PATH`). No pnpm or corepack; use npm workspaces.
-- PostgreSQL 18.7 via Postgres.app; start it after a reboot. Phase 1 creates `ezauth_dev` and `ezauth_test`.
+- PostgreSQL 18.7 via Postgres.app; start it after a reboot. Databases `ezauth_dev` and `ezauth_test` exist (2026-12-07); the local `.env` (git-ignored) points at them.
 - Homebrew is Tier 3 on this Mac (builds from source): prefer official vendor builds, and ask before installing anything.
 - Google Chrome is installed; Playwright uses it locally (`channel: "chrome"`) instead of downloading browsers.
 - `gh` is signed in to the owner's GitHub account.
