@@ -3,13 +3,13 @@
  * styles (email clients ignore style sheets). Everything that comes from outside is escaped here.
  */
 
-export type AuthEmailKind = "verify-email" | "reset-password"
+export type AuthEmailKind = "verify-email" | "reset-password" | "magic-link"
 
 export interface AuthEmailInput {
   kind: AuthEmailKind
   /** Who the email is from, as the reader knows it: "EZ Auth" for the console, later a project's name. */
   productName: string
-  /** The verification or reset link: a bearer secret, so it is only ever put in the email itself. */
+  /** The verification, reset or sign-in link: a bearer secret, so it is only ever put in the email itself. */
   url: string
   /** How long the link works, as configured in the auth instance. */
   expiresInMinutes: number
@@ -44,6 +44,13 @@ const copy: Record<
     intro: (product) => `Someone asked to reset the password of your ${product} account.`,
     action: "Choose a new password",
     ignore: "If that was not you, you can ignore this email. Your password stays the same.",
+  },
+  "magic-link": {
+    subject: (product) => `Sign in to ${product}`,
+    heading: "Sign in",
+    intro: (product) => `Use this link to sign in to ${product}. It works once.`,
+    action: "Sign in",
+    ignore: "If you did not ask for this link, you can ignore this email. Nobody can sign in without it.",
   },
 }
 

@@ -12,10 +12,11 @@ import { hashPassword, verifyPassword } from "@ezauth/crypto/password"
 import { type IdentityDatabase, identityAuthSchema } from "@ezauth/db"
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
-import { jwt } from "better-auth/plugins"
+import { jwt, magicLink } from "better-auth/plugins"
 import { projectRateLimitStorage } from "./rate-limit.ts"
 import { type AdapterFactory, scopedAdapter } from "./scoped-adapter.ts"
-import type { Brand, Methods } from "./settings.ts"
+import { type Brand, type Methods, SOCIAL_PROVIDERS, type SocialProvider } from "./settings.ts"
+import type { SocialCredentials } from "./social.ts"
 import { tenancyPlugin } from "./tenancy-plugin.ts"
 
 /** What the runtime needs to know about a project (loaded from `console.project` and its settings). */
@@ -39,8 +40,11 @@ export interface TenantProject {
 /** How long a project's verification and reset links work. The emails say so. */
 export const PROJECT_EMAIL_LINK_MINUTES = 60
 
+/** How long a magic sign-in link works: it signs in at once, so it is shorter than the other links. */
+export const MAGIC_LINK_MINUTES = 15
+
 export interface EmailMessage {
-  kind: "verify-email" | "reset-password"
+  kind: "verify-email" | "reset-password" | "magic-link"
   to: string
   /** A bearer secret: it only ever goes in the email itself (and the local development mailbox). */
   url: string
@@ -64,6 +68,11 @@ export interface TenantRuntimeOptions {
    */
   backgroundTasks?: (task: Promise<unknown>) => void
   loadProject: (ref: string) => Promise<TenantProject | null>
+  /**
+   * The decrypted GitHub and Google credentials of the providers a project has turned on
+   * (`socialCredentialsLoader`). Without it, no project offers social sign-in.
+   */
+  loadSocialCredentials?: (project: TenantProject) => Promise<SocialCredentials>
   /** Wraps the scoped adapter (tests record every call with it). */
   instrumentAdapter?: (factory: AdapterFactory, project: TenantProject) => AdapterFactory
   /** Built instances kept per process. */
@@ -83,22 +92,41 @@ export const projectBasePath = (ref: string) => `/p/${ref}`
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 
-function createAuth(options: TenantRuntimeOptions, project: TenantProject, provisioningToken: string) {
+/** The providers a project offers: turned on in the console, with credentials this app could decrypt. */
+const availableProviders = (project: TenantProject, credentials: SocialCredentials) =>
+  SOCIAL_PROVIDERS.filter((provider) => project.methods[provider] && credentials[provider])
+
+function createAuth(
+  options: TenantRuntimeOptions,
+  project: TenantProject,
+  provisioningToken: string,
+  credentials: SocialCredentials,
+) {
   const basePath = projectBasePath(project.ref)
   let database = scopedAdapter(
     drizzleAdapter(options.db, { provider: "pg", schema: identityAuthSchema }) as AdapterFactory,
     project.id,
   )
   if (options.instrumentAdapter) database = options.instrumentAdapter(database, project)
-  const email = (kind: EmailMessage["kind"], to: string, url: string) =>
+  const email = (kind: EmailMessage["kind"], to: string, url: string, minutes = PROJECT_EMAIL_LINK_MINUTES) =>
     options.sendEmail({
       kind,
       to,
       url,
       projectRef: project.ref,
       projectName: project.name,
-      expiresInMinutes: PROJECT_EMAIL_LINK_MINUTES,
+      expiresInMinutes: minutes,
     })
+  // Each provider uses the project's own OAuth app and calls back to `<authUrl>/p/<ref>/callback/<provider>`,
+  // the URL the console shows. GitHub and Google both report whether an email is verified, so an account
+  // whose provider email is not verified gets a verification email instead of a session.
+  const socialProviders: Partial<
+    Record<SocialProvider, { clientId: string; clientSecret: string; requireEmailVerification: true }>
+  > = {}
+  for (const provider of availableProviders(project, credentials)) {
+    const credential = credentials[provider]
+    if (credential) socialProviders[provider] = { ...credential, requireEmailVerification: true }
+  }
 
   return betterAuth({
     appName: project.name,
@@ -125,9 +153,36 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
       autoSignInAfterVerification: true,
       sendVerificationEmail: ({ user, url }) => email("verify-email", user.email, url),
     },
+    socialProviders,
+    account: {
+      // Provider tokens are not used by EZ Auth, but Better Auth stores them: encrypted with the project's
+      // secret, so a copy of the database does not give access to anyone's GitHub or Google account.
+      encryptOAuthTokens: true,
+      accountLinking: {
+        // A provider account joins an existing user only when the provider says the email is verified and
+        // the user has verified it too (Roadmap 4.4): an unverified account can neither be taken over nor
+        // used to take one over. No provider is trusted without its email_verified signal. These are Better
+        // Auth's defaults, written out so a change in them cannot loosen the rule unnoticed.
+        enabled: true,
+        trustedProviders: [],
+        requireLocalEmailVerified: true,
+        allowDifferentEmails: false,
+      },
+    },
     session: { expiresIn: project.sessionTtl },
     plugins: [
       tenancyPlugin(),
+      // Only when the project turns magic links on: otherwise the endpoints do not exist.
+      ...(project.methods.magicLink
+        ? [
+            magicLink({
+              expiresIn: MAGIC_LINK_MINUTES * 60,
+              // The emailed token is single use (consumed atomically); the database keeps only its hash.
+              storeToken: "hashed",
+              sendMagicLink: ({ email: to, url }) => email("magic-link", to, url, MAGIC_LINK_MINUTES),
+            }),
+          ]
+        : []),
       jwt({ jwks: { keyPairConfig: { alg: "RS256", modulusLength: 2048 } } }),
       oauthProvider({
         loginPage: `${basePath}/sign-in`,
@@ -145,7 +200,10 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
         // Auth.js read the profile from the ID token.
         customIdTokenClaims: ({ user, scopes }) => ({
           ...(scopes.includes("email") ? { email: user.email, email_verified: user.emailVerified } : {}),
-          ...(scopes.includes("profile") ? { name: user.name, picture: user.image ?? undefined } : {}),
+          // Accounts created by a magic link have no name yet: no empty `name` claim.
+          ...(scopes.includes("profile")
+            ? { name: user.name || undefined, picture: user.image ?? undefined }
+            : {}),
         }),
         // End users never manage OAuth clients or resources: without these the plugin lets any signed-in
         // user of the project create, list, update and delete clients.
@@ -178,6 +236,9 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
         "/request-password-reset": { window: 3600, max: 5 },
         "/send-verification-email": { window: 3600, max: 5 },
         "/reset-password": { window: 3600, max: 10 },
+        "/sign-in/magic-link": { window: 3600, max: 5 },
+        "/magic-link/verify": { window: 60, max: 10 },
+        "/sign-in/social": { window: 60, max: 10 },
       },
     },
     advanced: {
@@ -192,14 +253,23 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
   })
 }
 
-/** A project's auth instance and the server-side operations the console needs on it. */
-export function buildProjectAuth(options: TenantRuntimeOptions, project: TenantProject) {
+/**
+ * A project's auth instance and the server-side operations the console needs on it. `credentials` are the
+ * decrypted social credentials (`socialCredentialsLoader`); they stay inside the instance.
+ */
+export function buildProjectAuth(
+  options: TenantRuntimeOptions,
+  project: TenantProject,
+  credentials: SocialCredentials = {},
+) {
   const provisioningToken = randomToken()
-  const auth = createAuth(options, project, provisioningToken)
+  const auth = createAuth(options, project, provisioningToken, credentials)
   return {
     project,
     auth,
     issuer: `${options.authUrl}${projectBasePath(project.ref)}`,
+    /** The providers the hosted pages offer (names only): on in the console, with working credentials. */
+    socialProviders: availableProviders(project, credentials),
     /**
      * Creates an OAuth application owned by the project. The client secret is returned once.
      *
@@ -256,8 +326,9 @@ export function createTenantRuntime(options: TenantRuntimeOptions) {
         cache.set(key, cached)
         return cached
       }
+      const credentials = (await options.loadSocialCredentials?.(project)) ?? {}
       for (const old of cache.keys()) if (old.startsWith(`${project.id}:`)) cache.delete(old)
-      const built = buildProjectAuth(options, project)
+      const built = buildProjectAuth(options, project, credentials)
       cache.set(key, built)
       while (cache.size > limit) {
         const oldest = cache.keys().next().value

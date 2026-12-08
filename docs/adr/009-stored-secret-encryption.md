@@ -17,12 +17,12 @@ A project signs its users in with GitHub or Google through the developer's own O
 - **A separate secret.** These keys are not derived from `EZAUTH_SECRET`. Rotating the master secret (which changes every project's derived secrets) and rotating the encryption keys are independent operations.
 - **Where it is used.**
   - The console encrypts when a developer saves credentials and never decrypts: no page selects `client_secret_jwe`.
-  - The hosted auth app will decrypt when it builds a project's instance (Roadmap 4.4), and it will need the same `EZAUTH_ENCRYPTION_KEYS`.
+  - The hosted auth app decrypts when it builds a project's instance (`socialCredentialsLoader`, task 4.4, [ADR 018](018-social-sign-in-and-magic-links.md)), with the same `EZAUTH_ENCRYPTION_KEYS`. Without valid keys it leaves the project's GitHub and Google sign-in off and warns without the value.
 - **Missing or invalid keys.** The console treats a missing, placeholder or malformed `EZAUTH_ENCRYPTION_KEYS` as "social credentials are not set up on this deployment": it says so on the page and refuses to save. It never logs the value.
 
 ## Consequences
 
 - A copy of the database alone reveals no social client secret. Someone with the database and `EZAUTH_ENCRYPTION_KEYS` can decrypt them, so the keys are sensitive Vercel variables and never sit in the repository. CI has its own throwaway key for its test database.
-- Production needs `EZAUTH_ENCRYPTION_KEYS` on `ezauth-console` before developers can save social credentials there, and on the hosted auth apps before social sign-in works (Roadmap 4.4). Setting it is the owner's decision.
+- Production needs `EZAUTH_ENCRYPTION_KEYS` on `ezauth-console` before developers can save social credentials there, and the same value on the hosted auth apps (`ezauth-auth`, `ez-auth`) before social sign-in works (task 4.4). Setting it is the owner's decision.
 - Losing every key makes the stored secrets unreadable; developers would have to enter them again. Rotation keeps the old key until no row uses it.
 - Tests: `packages/crypto/src/index.test.ts` (round trip, rotation, tampering, malformed keys, `keyId`); `apps/console/lib/project-settings.test.ts` (the stored value is a JWE that does not contain the secret and decrypts to it, with the key's ID stored).

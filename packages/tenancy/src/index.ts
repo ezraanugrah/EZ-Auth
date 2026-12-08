@@ -4,6 +4,7 @@ export {
   buildProjectAuth,
   createTenantRuntime,
   type EmailMessage,
+  MAGIC_LINK_MINUTES,
   type OAuthClientInput,
   PROJECT_EMAIL_LINK_MINUTES,
   type ProjectAuth,
@@ -14,4 +15,5 @@ export {
 } from "./project-auth.ts"
 export { projectRateLimitStorage, type RateLimitStorage } from "./rate-limit.ts"
 export { type AdapterFactory, PROJECT_FIELD, scopedAdapter, TenancyError } from "./scoped-adapter.ts"
+export { type SocialCredential, type SocialCredentials, socialCredentialsLoader } from "./social.ts"
 export { IDENTITY_MODELS, tenancyPlugin } from "./tenancy-plugin.ts"

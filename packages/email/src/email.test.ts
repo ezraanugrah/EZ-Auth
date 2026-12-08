@@ -96,6 +96,14 @@ describe("renderAuthEmail", () => {
     expect(email.text).toContain("The link expires in 30 minutes.")
   })
 
+  it("writes the magic sign-in email with the project's name", () => {
+    const email = renderAuthEmail({ kind: "magic-link", productName: "Acme", url, expiresInMinutes: 15 })
+    expect(email.subject).toBe("Sign in to Acme")
+    expect(email.text).toContain("Use this link to sign in to Acme. It works once.")
+    expect(email.text).toContain(`Sign in: ${url}`)
+    expect(email.text).toContain("The link expires in 15 minutes.")
+  })
+
   it("escapes names and keeps headers on one line", () => {
     const email = renderAuthEmail({
       kind: "verify-email",

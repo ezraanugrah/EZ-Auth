@@ -1,10 +1,12 @@
 "use client"
 
+import type { SocialProvider } from "@ezauth/tenancy/settings"
 import {
   Alert,
   AuthCard,
   authErrorMessage,
   Button,
+  Divider,
   Field,
   Input,
   PasswordInput,
@@ -13,12 +15,15 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react"
 import { projectClient } from "../../../../../lib/auth-client"
 import { pagePath, withReturnTo } from "../../../../../lib/oauth-request"
+import { SocialButtons } from "../social-buttons"
 
 export interface SignUpFormProps {
   projectRef: string
   projectName: string
   application: string | null
   logo: ReactNode
+  /** GitHub and Google create the account too, with the email they have verified. */
+  socialProviders: SocialProvider[]
   returnTo: string | null
   development: boolean
 }
@@ -28,6 +33,7 @@ export function SignUpForm({
   projectName,
   application,
   logo,
+  socialProviders,
   returnTo,
   development,
 }: SignUpFormProps) {
@@ -105,6 +111,18 @@ export function SignUpForm({
       }
     >
       {error ? <Alert variant="danger" title={error} /> : null}
+      {socialProviders.length ? (
+        <>
+          <SocialButtons
+            projectRef={projectRef}
+            providers={socialProviders}
+            returnTo={returnTo}
+            disabled={!hydrated || pending}
+            onError={setError}
+          />
+          <Divider />
+        </>
+      ) : null}
       <form method="post" onSubmit={onSubmit} className="grid gap-4">
         <Field label="Name">
           <Input name="name" autoComplete="name" required maxLength={100} />

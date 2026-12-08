@@ -2,16 +2,22 @@
 
 /**
  * The hosted pages' browser side: a Better Auth client for one project's API (`/p/<ref>`), with the OAuth
- * provider's client plugin, which adds the page's signed authorization request to every form it sends.
+ * provider's client plugin, which adds the page's signed authorization request to every form it sends, and
+ * the magic link client.
  */
 import { oauthProviderClient } from "@better-auth/oauth-provider/client"
 import { createAuthClient } from "better-auth/client"
+import { magicLinkClient } from "better-auth/client/plugins"
 import { authorizePath, isSignedRequest, signatureExpiry } from "./oauth-request"
 
 const clients = new Map<string, ReturnType<typeof makeClient>>()
 
 function makeClient(ref: string) {
-  return createAuthClient({ baseURL: `${window.location.origin}/p/${ref}`, plugins: [oauthProviderClient()] })
+  return createAuthClient({
+    baseURL: `${window.location.origin}/p/${ref}`,
+    // The magic link endpoints exist only in projects that turn magic links on.
+    plugins: [oauthProviderClient(), magicLinkClient()],
+  })
 }
 
 export function projectClient(ref: string) {

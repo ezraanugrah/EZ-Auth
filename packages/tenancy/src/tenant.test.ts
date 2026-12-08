@@ -8,7 +8,7 @@
  */
 
 import { Auth, type AuthConfig, customFetch as authjsFetch } from "@auth/core"
-import { newId } from "@ezauth/crypto"
+import { createSecretBox, newId } from "@ezauth/crypto"
 import { hashPassword } from "@ezauth/crypto/password"
 import { identityDatabase } from "@ezauth/db"
 import { runMigrations } from "@ezauth/db/migrate"
@@ -24,9 +24,11 @@ import {
   type EmailMessage,
   type ProjectAuth,
   projectLoader,
+  socialCredentialsLoader,
   type TenantProject,
 } from "./index.ts"
 import { projectRateLimitStorage } from "./rate-limit.ts"
+import type { Methods } from "./settings.ts"
 
 const url = process.env.TEST_DATABASE_URL
 if (!url && process.env.CI) throw new Error("TEST_DATABASE_URL must be set in CI")
@@ -65,6 +67,16 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       mail.push(message)
     },
     loadProject: async (ref) => projects.get(ref) ?? null,
+    // Stands in for the decrypted credentials (`socialCredentialsLoader` has its own test below).
+    loadSocialCredentials: async (project) =>
+      project.methods.github
+        ? {
+            github: {
+              clientId: `github-client-${project.ref}`,
+              clientSecret: `github-secret-${project.ref}`,
+            },
+          }
+        : {},
   })
 
   const organizationId = `org_${newId()}`
@@ -130,10 +142,13 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
     call(tenant, "/sign-in/email", { body: { email, password }, ip })
 
   /** Runs `work` and checks that every statement it sent to `identity` names `tenant`'s project only. */
-  const expectScopedTo = async <T>(tenant: ProjectAuth, work: () => Promise<T>) => {
+  const expectScopedTo = async <T>(
+    tenant: ProjectAuth,
+    work: () => Promise<T>,
+    other: ProjectAuth = tenant === a ? b : a,
+  ) => {
     const from = statements.length
     const result = await work()
-    const other = tenant === a ? b : a
     const touched = statements.slice(from).filter((s) => /"identity"\.|\bidentity\./.test(s.sql))
     expect(touched.length).toBeGreaterThan(0)
     for (const statement of touched) {
@@ -144,7 +159,9 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
     return result
   }
 
-  const addProject = async (name: string) => {
+  const PASSWORD_ONLY: Methods = { password: true, magicLink: false, github: false, google: false }
+
+  const addProject = async (name: string, methods: Methods = PASSWORD_ONLY) => {
     const ref = `p_${newId().replaceAll("-", "").slice(-16)}`
     const [row] = await db
       .insert(consoleTables.project)
@@ -157,7 +174,7 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       name,
       configVersion: row.configVersion,
       environment: "development",
-      methods: { password: true, magicLink: false, github: false, google: false },
+      methods,
       brand: { logoUrl: null, color: null, theme: "auto" },
       sessionTtl: 7 * 24 * 3600,
       refreshTtl: 30 * 24 * 3600,
@@ -591,6 +608,316 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
     })
   })
 
+  describe("social sign-in and magic links (Roadmap 4.4)", () => {
+    const SOCIAL: Methods = { password: true, magicLink: true, github: true, google: false }
+    let c: ProjectAuth
+    let d: ProjectAuth
+    let clientC: { client_id: string }
+
+    /** GitHub as Better Auth's provider sees it: the profile behind each authorization code. */
+    interface GitHubUser {
+      id: number
+      email: string
+      verified: boolean
+    }
+    const github = new Map<string, GitHubUser>()
+    const tokenRequests: URLSearchParams[] = []
+    const realFetch = globalThis.fetch
+
+    const pages = (tenant: ProjectAuth) => ({
+      signIn: `/p/${tenant.project.ref}/sign-in`,
+      signedIn: `/p/${tenant.project.ref}/signed-in`,
+    })
+    const hasSession = (response: Response) =>
+      response.headers.getSetCookie().some((cookie) => /session_token=[^;]+/.test(cookie.split(";")[0] ?? ""))
+    const errorOf = (response: Response) =>
+      new URL(response.headers.get("location") ?? "", AUTH_URL).searchParams.get("error")
+
+    /** An application's authorization request without a session: the signed sign-in page it lands on. */
+    const signInPage = async (tenant: ProjectAuth, clientId: string) => {
+      const query = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: REDIRECT,
+        response_type: "code",
+        scope: "openid email profile",
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        code_challenge_method: "S256",
+        state: "social-state",
+      })
+      const response = await call(tenant, `/oauth2/authorize?${query}`)
+      return new URL(response.headers.get("location") ?? "", AUTH_URL)
+    }
+
+    /** "Continue with GitHub" on a hosted page, GitHub's answer for `code`, then the provider's callback. */
+    const withGitHub = async (tenant: ProjectAuth, code: string, oauthQuery?: string) => {
+      const { signIn, signedIn } = pages(tenant)
+      const start = await call(tenant, "/sign-in/social", {
+        body: {
+          provider: "github",
+          callbackURL: signedIn,
+          errorCallbackURL: signIn,
+          ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+        },
+      })
+      expect(start.status).toBe(200)
+      const authorize = new URL(((await start.json()) as { url: string }).url)
+      const state = authorize.searchParams.get("state") ?? ""
+      const callback = await call(tenant, `/callback/github?${new URLSearchParams({ code, state })}`, {
+        cookie: cookiesOf(start),
+        headers: { accept: "text/html", "sec-fetch-mode": "navigate" },
+      })
+      expect(callback.status).toBe(302)
+      return { authorize, callback, location: callback.headers.get("location") ?? "" }
+    }
+
+    beforeAll(async () => {
+      c = await addProject("Charlie", SOCIAL)
+      d = await addProject("Delta", SOCIAL)
+      clientC = await c.createOAuthClient({
+        client_name: "Charlie app",
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: "client_secret_basic",
+      })
+      // GitHub's token and user endpoints, as Better Auth's GitHub provider calls them.
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        const target = input instanceof Request ? input.url : input.toString()
+        const headers = new Headers(input instanceof Request ? input.headers : init.headers)
+        if (target === "https://github.com/login/oauth/access_token") {
+          const body = new URLSearchParams(String(init.body ?? ""))
+          tokenRequests.push(body)
+          const code = body.get("code") ?? ""
+          return Response.json(
+            github.has(code)
+              ? { access_token: `gho_${code}`, token_type: "bearer", scope: "read:user,user:email" }
+              : { error: "bad_verification_code" },
+          )
+        }
+        const user = github.get((headers.get("authorization") ?? "").replace(/^Bearer gho_/, ""))
+        if (target === "https://api.github.com/user") {
+          return user
+            ? Response.json({
+                id: user.id,
+                login: `octo${user.id}`,
+                name: null,
+                email: null,
+                avatar_url: null,
+              })
+            : new Response(null, { status: 401 })
+        }
+        if (target === "https://api.github.com/user/emails") {
+          return user
+            ? Response.json([{ email: user.email, primary: true, verified: user.verified }])
+            : new Response(null, { status: 401 })
+        }
+        return realFetch(input, init)
+      })
+    })
+
+    afterAll(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it("offers only the providers that are on and have credentials", () => {
+      expect(c.socialProviders).toEqual(["github"])
+      expect(a.socialProviders).toEqual([])
+    })
+
+    it("signs a new GitHub user in with the project's own OAuth app and returns to the application", async () => {
+      github.set("new-user", { id: 4001, email: "octocat.new@example.com", verified: true })
+      const page = await signInPage(c, clientC.client_id)
+      expect(page.pathname).toBe(pages(c).signIn)
+      const { authorize, location } = await expectScopedTo(c, () =>
+        withGitHub(c, "new-user", page.search.slice(1)),
+      )
+      expect(`${authorize.origin}${authorize.pathname}`).toBe("https://github.com/login/oauth/authorize")
+      expect(authorize.searchParams.get("client_id")).toBe(`github-client-${c.project.ref}`)
+      expect(authorize.searchParams.get("redirect_uri")).toBe(
+        `${AUTH_URL}/p/${c.project.ref}/callback/github`,
+      )
+      expect(tokenRequests.at(-1)?.get("client_secret")).toBe(`github-secret-${c.project.ref}`)
+
+      // The provider kept the application's request through GitHub and continues it: a code, no consent.
+      const back = new URL(location)
+      expect(`${back.origin}${back.pathname}`).toBe(REDIRECT)
+      expect(back.searchParams.get("code")).toBeTruthy()
+      expect(back.searchParams.get("state")).toBe("social-state")
+
+      const { rows } = await pool.query<{
+        email_verified: boolean
+        account_id: string
+        access_token: string
+      }>(
+        `select u.email_verified, a.account_id, a.access_token from identity."user" u
+         join identity.account a on a.project_id = u.project_id and a.user_id = u.id
+         where u.project_id = $1 and u.email = $2 and a.provider_id = 'github'`,
+        [c.project.id, "octocat.new@example.com"],
+      )
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ email_verified: true, account_id: "4001" })
+      expect(rows[0]?.access_token).not.toContain("gho_new-user") // stored encrypted
+    })
+
+    it("joins GitHub to an existing user only when both emails are verified", async () => {
+      const email = "linked.person@example.com"
+      const user = await signUp(c, email, "linked-password-1")
+      await verify(c, email)
+
+      github.set("unverified-email", { id: 4002, email, verified: false })
+      const unverified = await withGitHub(c, "unverified-email")
+      expect(new URL(unverified.location, AUTH_URL).pathname).toBe(pages(c).signIn)
+      expect(errorOf(unverified.callback)).toBe("account_not_linked")
+      expect(hasSession(unverified.callback)).toBe(false)
+
+      github.set("verified-email", { id: 4003, email, verified: true })
+      const linked = await expectScopedTo(c, () => withGitHub(c, "verified-email"))
+      expect(new URL(linked.location, AUTH_URL).pathname).toBe(pages(c).signedIn)
+      expect(hasSession(linked.callback)).toBe(true)
+      const accounts = await pool.query<{ provider_id: string; account_id: string }>(
+        `select provider_id, account_id from identity.account where project_id = $1 and user_id = $2
+         order by provider_id`,
+        [c.project.id, user.id],
+      )
+      expect(accounts.rows).toEqual([
+        { provider_id: "credential", account_id: user.id },
+        { provider_id: "github", account_id: "4003" },
+      ])
+
+      // An account whose owner never verified the email is never joined, even by a verified GitHub email.
+      const unclaimed = "never.verified@example.com"
+      await signUp(c, unclaimed, "unverified-password-1")
+      github.set("takeover", { id: 4004, email: unclaimed, verified: true })
+      const takeover = await withGitHub(c, "takeover")
+      expect(errorOf(takeover.callback)).toBe("account_not_linked")
+      const joined = await pool.query(
+        `select 1 from identity.account a join identity."user" u on u.project_id = a.project_id and u.id = a.user_id
+         where u.project_id = $1 and u.email = $2 and a.provider_id = 'github'`,
+        [c.project.id, unclaimed],
+      )
+      expect(joined.rows).toHaveLength(0)
+    })
+
+    it("asks a new user whose GitHub email is not verified to verify it first", async () => {
+      const email = "unverified.octocat@example.com"
+      github.set("unverified-new", { id: 4005, email, verified: false })
+      const { callback } = await withGitHub(c, "unverified-new")
+      expect(errorOf(callback)).toBe("email_not_verified")
+      expect(hasSession(callback)).toBe(false)
+      expect(verificationMail(c, email).projectName).toBe("Charlie")
+    })
+
+    it("keeps one GitHub account apart in two projects", async () => {
+      github.set("everywhere", { id: 4006, email: "everywhere@example.com", verified: true })
+      const inC = await expectScopedTo(c, () => withGitHub(c, "everywhere"), d)
+      const inD = await expectScopedTo(d, () => withGitHub(d, "everywhere"), c)
+      expect(inD.authorize.searchParams.get("client_id")).toBe(`github-client-${d.project.ref}`)
+      expect(hasSession(inC.callback) && hasSession(inD.callback)).toBe(true)
+      const { rows } = await pool.query<{ project_id: string; user_id: string }>(
+        `select project_id, user_id from identity.account where provider_id = 'github' and account_id = '4006'`,
+      )
+      expect(rows.map((row) => row.project_id).sort()).toEqual([c.project.id, d.project.id].sort())
+      expect(rows[0]?.user_id).not.toBe(rows[1]?.user_id)
+      expect(await (await call(d, "/get-session", { cookie: cookiesOf(inC.callback) })).json()).toBeNull()
+    })
+
+    const magicMail = (tenant: ProjectAuth, email: string) => {
+      const message = mail.findLast(
+        (m) => m.kind === "magic-link" && m.to === email && m.projectRef === tenant.project.ref,
+      )
+      if (!message) throw new Error(`no sign-in link for ${email} in ${tenant.project.ref}`)
+      return message
+    }
+
+    it("emails a single-use, hashed sign-in link that creates the account and continues", async () => {
+      const email = "magic.person@example.com"
+      const returnTo = `/p/${c.project.ref}/oauth2/authorize?client_id=${clientC.client_id}&scope=openid`
+      const next = `${pages(c).signedIn}?return_to=${encodeURIComponent(returnTo)}`
+      const sent = await expectScopedTo(c, () =>
+        call(c, "/sign-in/magic-link", {
+          body: { email, callbackURL: next, newUserCallbackURL: next, errorCallbackURL: next },
+        }),
+      )
+      expect(sent.status).toBe(200)
+      const message = magicMail(c, email)
+      expect(message).toMatchObject({ projectName: "Charlie", expiresInMinutes: 15 })
+      const link = new URL(message.url)
+      expect(link.pathname).toBe(`/p/${c.project.ref}/magic-link/verify`)
+      const token = link.searchParams.get("token") ?? ""
+      expect(token.length).toBeGreaterThanOrEqual(32)
+      const stored = await pool.query<{ identifier: string }>(
+        `select identifier from identity.verification where project_id = $1 and identifier like 'magic-link:%'`,
+        [c.project.id],
+      )
+      expect(stored.rows.length).toBeGreaterThan(0)
+      expect(stored.rows.some((row) => row.identifier.includes(token))).toBe(false)
+
+      const first = await expectScopedTo(c, () => call(c, message.url))
+      expect(first.status).toBe(302)
+      expect(first.headers.get("location")).toBe(new URL(next, AUTH_URL).href)
+      expect(hasSession(first)).toBe(true)
+      const user = await pool.query(
+        `select email_verified from identity."user" where project_id = $1 and email = $2`,
+        [c.project.id, email],
+      )
+      expect(user.rows).toEqual([{ email_verified: true }])
+
+      const again = await call(c, message.url)
+      expect(errorOf(again)).toBe("INVALID_TOKEN")
+      expect(hasSession(again)).toBe(false)
+    })
+
+    it("refuses sign-in links in another project and after 15 minutes", async () => {
+      const email = "late.magic@example.com"
+      await call(c, "/sign-in/magic-link", { body: { email, callbackURL: pages(c).signedIn } })
+      const { url } = magicMail(c, email)
+      const elsewhere = new URL(url)
+      elsewhere.pathname = elsewhere.pathname.replace(c.project.ref, d.project.ref)
+      expect(errorOf(await call(d, elsewhere.toString()))).toBe("INVALID_TOKEN")
+
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 16 * 60_000 })
+      try {
+        expect(errorOf(await call(c, url))).toBe("INVALID_TOKEN")
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("removes a password nobody proved when the email's owner opens a sign-in link", async () => {
+      // Someone registered the email with their own password and never verified it.
+      const email = "pre.registered@example.com"
+      await signUp(c, email, "attacker-password-1")
+      await call(c, "/sign-in/magic-link", { body: { email, callbackURL: pages(c).signedIn } })
+      const opened = await expectScopedTo(c, () => call(c, magicMail(c, email).url))
+      expect(hasSession(opened)).toBe(true)
+      const { rows } = await pool.query<{ email_verified: boolean; accounts: string }>(
+        `select u.email_verified, count(a.id)::text as accounts from identity."user" u
+         left join identity.account a on a.project_id = u.project_id and a.user_id = u.id
+         where u.project_id = $1 and u.email = $2 group by u.email_verified`,
+        [c.project.id, email],
+      )
+      expect(rows).toEqual([{ email_verified: true, accounts: "0" }])
+      expect((await signIn(c, email, "attacker-password-1")).status).toBe(401)
+    })
+
+    it("has no magic link endpoint when the project has not turned magic links on", async () => {
+      expect(
+        (await call(a, "/sign-in/magic-link", { body: { email: EMAIL, callbackURL: "/" } })).status,
+      ).toBe(404)
+    })
+
+    it("limits sign-in link requests per project (5 per hour per IP)", async () => {
+      const ip = "192.0.2.44"
+      const statuses: number[] = []
+      for (let i = 0; i < 6; i++) {
+        const body = { email: `limit${i}@example.com`, callbackURL: "/" }
+        statuses.push((await call(d, "/sign-in/magic-link", { body, ip })).status)
+      }
+      expect(statuses).toEqual([200, 200, 200, 200, 200, 429])
+      expect(
+        (await call(c, "/sign-in/magic-link", { body: { email: "limit@example.com" }, ip })).status,
+      ).toBe(200)
+    })
+  })
+
   describe("rate limits", () => {
     it("counts each project's requests separately", async () => {
       const rule = { window: 60, max: 3 }
@@ -620,12 +947,13 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
     it("caches instances per config version", async () => {
       const ref = a.project.ref
       expect(await runtime.projectAuth(ref)).toBe(a)
+      const cached = runtime.size
       const project = projects.get(ref) as TenantProject
       projects.set(ref, { ...project, configVersion: project.configVersion + 1 })
       const next = await runtime.projectAuth(ref)
       expect(next).not.toBe(a)
       expect(await runtime.projectAuth(ref)).toBe(next)
-      expect(runtime.size).toBe(2) // A's old version was dropped
+      expect(runtime.size).toBe(cached) // A's old version was dropped
       expect(await runtime.projectAuth("p_doesnotexist")).toBeNull()
     })
 
@@ -658,6 +986,43 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       await setDeleted(new Date())
       expect(await load(a.project.ref)).toBeNull()
       await setDeleted(null)
+    })
+
+    it("decrypts a project's social credentials, and leaves a provider off when it cannot", async () => {
+      const key = (byte: number) => Buffer.alloc(32, byte).toString("base64url")
+      const box = createSecretBox(`t1:${key(7)}`)
+      await db.insert(consoleTables.socialConnection).values({
+        projectId: b.project.id,
+        provider: "github",
+        clientId: "Iv1.loader",
+        clientSecretJwe: await box.encrypt("loader-secret"),
+        keyId: box.keyId,
+      })
+      const passwordOnly = projects.get(b.project.ref) as TenantProject
+      const project = {
+        ...passwordOnly,
+        methods: { password: true, magicLink: false, github: true, google: true },
+      }
+      const warnings: string[] = []
+      const warn = (message: string) => warnings.push(message)
+
+      expect(await socialCredentialsLoader(db, box, warn)(project)).toEqual({
+        github: { clientId: "Iv1.loader", clientSecret: "loader-secret" },
+      })
+      expect(warnings).toEqual([
+        `[auth] Google sign-in is off for ${b.project.ref}: no credentials are saved`,
+      ])
+
+      warnings.length = 0
+      expect(await socialCredentialsLoader(db, createSecretBox(`t2:${key(9)}`), warn)(project)).toEqual({})
+      expect(await socialCredentialsLoader(db, null, warn)(project)).toEqual({})
+      expect(warnings).toEqual([
+        `[auth] GitHub sign-in is off for ${b.project.ref}: its stored secret cannot be decrypted with EZAUTH_ENCRYPTION_KEYS`,
+        `[auth] Google sign-in is off for ${b.project.ref}: no credentials are saved`,
+        `[auth] GitHub sign-in is off for ${b.project.ref}: EZAUTH_ENCRYPTION_KEYS is not set on this app`,
+        `[auth] Google sign-in is off for ${b.project.ref}: EZAUTH_ENCRYPTION_KEYS is not set on this app`,
+      ])
+      expect(await socialCredentialsLoader(db, box, warn)(passwordOnly)).toEqual({})
     })
 
     it("measures Argon2id and instance start-up", async () => {

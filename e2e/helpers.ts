@@ -14,7 +14,7 @@ if (existsSync(resolve(import.meta.dirname, "../.env")) && !process.env.DATABASE
 }
 
 /** The newest link of `kind` sent to `to`, waiting for the console to write it. */
-export async function linkFor(to: string, kind: "verify-email" | "reset-password") {
+export async function linkFor(to: string, kind: "verify-email" | "reset-password" | "magic-link") {
   let url: string | undefined
   await expect
     .poll(() => {

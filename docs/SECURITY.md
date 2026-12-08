@@ -41,6 +41,8 @@ Please do not open a public issue. Use GitHub's **private vulnerability reportin
 - Email verification required before a password account can sign in (projects may relax this only on development projects).
 - Password reset revokes all other sessions of that user.
 - Sign-in, sign-up and reset answers do not reveal whether an email exists.
+- **GitHub and Google (task 4.4, [ADR 018](adr/018-social-sign-in-and-magic-links.md)):** a provider account joins an existing user only when the provider says the email is verified and the user has verified it too; no provider is trusted without that signal, and the emails must match. A new account whose provider email is not verified gets a verification email and no session. Otherwise the page says an account with this email exists, which tells nothing new to someone who has just proved they own that email.
+- **Magic links (task 4.4):** a link works once, for 15 minutes, and only its hash is stored. Opening one for an account that never verified its email first removes that account's password, provider links and sessions, so a pre-registered password cannot outlive the real owner's sign-in. A link request answers the same whether or not the email has an account.
 
 ### 3.2 Sessions and cookies
 
@@ -77,14 +79,16 @@ The profile is in [Architecture §5](ARCHITECTURE.md#5-oauth-21--openid-connect-
 | Per-project signing keys | `identity.jwks` | Private key encrypted with the project's derived secret; rotation publishes the new key before use and keeps the old public key until its tokens expire |
 | OAuth client secrets | `identity.oauth_client` | Hashed; shown once at creation or rotation |
 | Management API keys | `console.api_key` | SHA-256 hash of a 256-bit random key; shown once |
-| Developers' GitHub/Google client secrets | `console.social_connection` | Encrypted (JWE); decrypted only inside the auth app when building the project's instance |
+| Developers' GitHub/Google client secrets | `console.social_connection` | Encrypted (JWE); decrypted only inside the auth app when building the project's instance, and kept only in that instance ([ADR 018](adr/018-social-sign-in-and-magic-links.md)) |
+| End users' GitHub/Google tokens | `identity.account` | Not used by EZ Auth; stored by Better Auth encrypted with the project's derived secret (`encryptOAuthTokens`) |
+| Magic link tokens | `identity.verification` | Hashed; single use; 15 minutes |
 | `DATABASE_URL`, `SMTP_PASSWORD` (a Gmail app password, ADR 014), GitHub OAuth secret of the console | Vercel sensitive env vars | Separate values for Preview and Production; never prefixed `NEXT_PUBLIC_`. `SMTP_PASSWORD` is set for Production only and can be revoked in the Google account without changing the Gmail password |
 
 Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-current-setup)):
 - `EZAUTH_SECRET` is a sensitive variable with separate values for Production and Preview. All three Production projects (`ezauth-auth`, `ez-auth`, `ezauth-console`) share one value, rotated on 2026-12-07; the only copy outside Vercel is in the owner's macOS Keychain.
 - `DATABASE_URL` comes from the Neon integration. It is a plain variable, shared by every environment. Making it sensitive and giving previews their own database branch is open in task 1.5.
 - `SMTP_*` (ADR 014) is set by the owner on `ezauth-console`, Production only. The app password never passes through Claude or the repository.
-- `EZAUTH_ENCRYPTION_KEYS` is not set yet. Since task 3.2 the console uses it to encrypt projects' GitHub and Google client secrets ([ADR 009](adr/009-stored-secret-encryption.md)); setting it on `ezauth-console` (and later on the hosted auth apps) waits for the owner. Without it the console refuses to save social credentials and says so.
+- `EZAUTH_ENCRYPTION_KEYS` is not set yet. Since task 3.2 the console uses it to encrypt projects' GitHub and Google client secrets, and since task 4.4 the hosted auth apps use the same value to decrypt them ([ADR 009](adr/009-stored-secret-encryption.md)); setting it on `ezauth-console`, `ezauth-auth` and `ez-auth` waits for the owner. Without it the console refuses to save social credentials and says so, and the hosted pages offer no GitHub or Google button.
 
 ### 3.5 HTTP security headers (both apps)
 
@@ -105,7 +109,7 @@ Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-cur
 
 Counters live in Postgres (serverless functions share nothing in memory). The console uses Better Auth's database storage. Each project counts in `identity.rate_limit` with one atomic upsert per request (Better Auth `rateLimit.customStorage`), so concurrent requests cannot all pass a stale read. Vercel's firewall adds IP-level protection in front.
 
-- Since task 4.2 every project applies the per-IP rows (sign-in 10 per minute; sign-up, reset request and resend 5 per hour; reset 10 per hour), counted in `identity.rate_limit` per project ([ADR 017](adr/017-hosted-pages.md)).
+- Since task 4.2 every project applies the per-IP rows (sign-in 10 per minute; sign-up, reset request and resend 5 per hour; reset 10 per hour), counted in `identity.rate_limit` per project ([ADR 017](adr/017-hosted-pages.md)). Since task 4.4 also: magic link requests 5 per hour (each sends an email), magic link openings 10 per minute, GitHub/Google starts 10 per minute ([ADR 018](adr/018-social-sign-in-and-magic-links.md)).
 - The console applies the per-IP rows since Phase 2.1 (sign-in 10 per minute; sign-up, reset request and resend 5 per hour), counted in `console.rate_limit`. Per-email limits come later.
 - Limits are per IP and the IP comes from `X-Forwarded-For`, which Vercel sets. On any other host, the proxy must set that header and `advanced.ipAddress` must name it. Otherwise every client shares one bucket.
 

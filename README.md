@@ -2,7 +2,7 @@
 
 **Authentication made easy.**
 
-> **Status: Phase 4 — hosted authentication and OIDC (in progress).** Phases 0, 1 and 3 were approved (the rest of Phase 3 deferred on 2026-12-08); Phase 2's console sign-in and layout are done. Each project now has branded hosted pages: sign-up with email verification, sign-in, password reset and consent, returning the user to the application with an authorization code. Social login and magic links are next. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Phase 4 — hosted authentication and OIDC (in progress).** Phases 0, 1 and 3 were approved (the rest of Phase 3 deferred on 2026-12-08); Phase 2's console sign-in and layout are done. Each project now has branded hosted pages: sign-up with email verification, sign-in with a password, GitHub, Google or an emailed magic link, password reset and consent, returning the user to the application with an authorization code. The remaining OIDC endpoints and interoperability checks are next. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Live deployment
 
@@ -11,7 +11,7 @@ A development deployment runs on Vercel (functions in Singapore, Neon PostgreSQL
 | App | Link | What works today |
 |---|---|---|
 | Console | **https://ezauth-console.vercel.app** | Developer sign-up, email verification, sign-in, sign-out and password reset, and the console layout: Overview, Projects, Teams and Settings. Projects and applications (client ID, client secret shown once, `.env.local` and Auth.js snippets), sign-in methods and branding work once `AUTH_URL` is set on Vercel (saving GitHub/Google credentials also needs `EZAUTH_ENCRYPTION_KEYS`); teams come later. Verification emails are sent once Gmail SMTP is configured on Vercel; until then a new sign-up cannot finish on the live site. |
-| Hosted auth | **https://ezauth-auth.vercel.app** | Each project's OAuth 2.1 / OpenID Connect endpoints: discovery, JWKS, authorize with PKCE, token, userinfo, refresh-token rotation. Example: the [demo project's discovery document](https://ezauth-auth.vercel.app/p/p_ab1672c5d9c3147c/.well-known/openid-configuration). Since Phase 4, each project's hosted sign-in, sign-up, reset and consent pages under `/p/<ref>/`. |
+| Hosted auth | **https://ezauth-auth.vercel.app** | Each project's OAuth 2.1 / OpenID Connect endpoints: discovery, JWKS, authorize with PKCE, token, userinfo, refresh-token rotation. Example: the [demo project's discovery document](https://ezauth-auth.vercel.app/p/p_ab1672c5d9c3147c/.well-known/openid-configuration). Since Phase 4, each project's hosted sign-in, sign-up, reset and consent pages under `/p/<ref>/`. GitHub and Google sign-in need `EZAUTH_ENCRYPTION_KEYS` on Vercel, and emailed links need SMTP. |
 | Hosted auth (mirror) | https://ez-auth.vercel.app | The same hosted auth app, deployed from a second Vercel project. |
 
 EZ Auth is a hosted authentication platform for developers who build with **GitHub, Vercel and Next.js**. It is inspired by Clerk, Auth0 and Better Auth.

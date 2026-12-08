@@ -5,9 +5,16 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseEnv, secretString, z } from "@ezauth/config"
+import { createSecretBox, type SecretBox } from "@ezauth/crypto"
 import { identityDatabase } from "@ezauth/db"
 import { createAuthEmailSender, createSmtpMailer, smtpConfigFromEnv } from "@ezauth/email"
-import { createTenantRuntime, type EmailMessage, projectLoader, type TenantRuntime } from "@ezauth/tenancy"
+import {
+  createTenantRuntime,
+  type EmailMessage,
+  projectLoader,
+  socialCredentialsLoader,
+  type TenantRuntime,
+} from "@ezauth/tenancy"
 import { attachDatabasePool, waitUntil } from "@vercel/functions"
 import pg from "pg"
 
@@ -50,6 +57,21 @@ function projectEmailSender() {
     })
 }
 
+/**
+ * Decrypts projects' GitHub and Google client secrets (ADR 009) with the same EZAUTH_ENCRYPTION_KEYS as the
+ * console. Missing or invalid keys leave social sign-in off; the value never appears in a message.
+ */
+function secretBox(): SecretBox | null {
+  const keys = process.env.EZAUTH_ENCRYPTION_KEYS
+  if (!keys) return null
+  try {
+    return createSecretBox(keys)
+  } catch {
+    console.warn("[config] EZAUTH_ENCRYPTION_KEYS is set but not valid; social sign-in is off")
+    return null
+  }
+}
+
 let runtime: TenantRuntime | undefined
 
 export function tenantRuntime(): TenantRuntime {
@@ -80,6 +102,7 @@ export function tenantRuntime(): TenantRuntime {
     // Emails are sent after the answer, kept alive by waitUntil on Vercel (outside Vercel they just run).
     backgroundTasks: waitUntil,
     loadProject: projectLoader(db),
+    loadSocialCredentials: socialCredentialsLoader(db, secretBox()),
   })
   return runtime
 }

@@ -1,20 +1,12 @@
-import { Alert, AuthCard, authErrorMessage, Button } from "@ezauth/ui"
+import { AuthCard, Button } from "@ezauth/ui"
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
-import { hostedProject, projectSession } from "../../../../../lib/hosted"
-import {
-  authorizePath,
-  pagePath,
-  returnToParams,
-  safeReturnTo,
-  toSearchParams,
-} from "../../../../../lib/oauth-request"
+import { continueToApplication, hostedProject, projectSession } from "../../../../../lib/hosted"
+import { pagePath, safeReturnTo, toSearchParams } from "../../../../../lib/oauth-request"
+import { LinkError } from "../link-error"
 import { ProjectLogo } from "../project-logo"
 
 export const metadata: Metadata = { title: "Email verified" }
-
-/** A session at most this old was created by the verification link that led here. */
-const FRESH_SESSION_MS = 60_000
 
 type Props = {
   params: Promise<{ ref: string }>
@@ -34,25 +26,10 @@ export default async function EmailVerifiedPage({ params, searchParams }: Props)
   const logo = <ProjectLogo project={tenant.project} />
 
   const error = query.get("error")
-  if (error) {
-    return (
-      <AuthCard title="This link does not work" logo={logo}>
-        <Alert variant="danger" title={authErrorMessage(error) ?? ""}>
-          Sign in to get a new link.
-        </Alert>
-        <Button asChild>
-          <a href={signIn}>Sign in</a>
-        </Button>
-      </AuthCard>
-    )
-  }
+  if (error) return <LinkError error={error} logo={logo} signIn={signIn} />
 
   const session = await projectSession(tenant)
-  if (returnTo && session) {
-    // Only a session the link has just created counts as a fresh sign-in (prompt=login, max_age).
-    const fresh = Date.now() - new Date(session.session.createdAt).getTime() < FRESH_SESSION_MS
-    redirect(fresh ? authorizePath(ref, returnToParams(returnTo), { freshSession: true }) : returnTo)
-  }
+  if (returnTo && session) redirect(continueToApplication(ref, returnTo, session))
 
   return (
     <AuthCard

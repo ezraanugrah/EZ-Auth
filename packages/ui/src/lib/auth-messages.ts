@@ -1,6 +1,7 @@
 /**
  * Words for the errors the auth API and its redirects can report, shared by the console's sign-in pages and
- * the hosted pages. Never says whether an account exists.
+ * the hosted pages. Never says whether an account exists, except to someone who has just proved they own
+ * the email at GitHub or Google (`ACCOUNT_NOT_LINKED`).
  */
 export function authErrorMessage(error: { code?: string; status?: number } | string | null | undefined) {
   if (!error) return null
@@ -11,7 +12,7 @@ export function authErrorMessage(error: { code?: string; status?: number } | str
     case "INVALID_EMAIL_OR_PASSWORD":
       return "Wrong email or password."
     case "EMAIL_NOT_VERIFIED":
-      return "Verify your email first. We can send you a new link."
+      return "Verify your email first. Open the link we sent you, or ask for a new one."
     case "INVALID_EMAIL":
       return "Enter a valid email address."
     case "PASSWORD_TOO_SHORT":
@@ -22,7 +23,11 @@ export function authErrorMessage(error: { code?: string; status?: number } | str
     case "TOKEN_EXPIRED":
       return "This link is invalid or has expired. Ask for a new one."
     case "ACCOUNT_NOT_LINKED":
-      return "An account with this email already exists. Sign in with your email and password."
+      return "An account with this email already exists. Sign in the way you did before."
+    case "ACCESS_DENIED":
+      return "Sign-in was cancelled. Try again, or choose another way to sign in."
+    case "EMAIL_NOT_FOUND":
+      return "That account has no email address we can use. Sign in another way."
     case "STATE_MISMATCH":
     case "PLEASE_RESTART_THE_PROCESS":
       return "The sign-in took too long or was opened in another browser. Try again."

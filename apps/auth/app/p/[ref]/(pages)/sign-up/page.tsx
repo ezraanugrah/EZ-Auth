@@ -28,6 +28,7 @@ export default async function SignUpPage({ params, searchParams }: Props) {
       projectName={tenant.project.name}
       application={application}
       logo={<ProjectLogo project={tenant.project} />}
+      socialProviders={tenant.socialProviders}
       returnTo={returnTo}
       development={process.env.NODE_ENV !== "production"}
     />
