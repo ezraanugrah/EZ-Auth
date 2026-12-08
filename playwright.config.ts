@@ -4,6 +4,8 @@ import { defineConfig, devices } from "@playwright/test"
 // Locally they reuse running dev servers (console on 3000, hosted auth on 3001); CI starts them.
 export default defineConfig({
   testDir: "./e2e",
+  // Runs against a deployment, with its own configuration (playwright.interop.config.ts).
+  testIgnore: "interop.spec.ts",
   // The dev server compiles each route on its first request, which is slow on the development Mac:
   // tests and the assertions that wait for a freshly compiled page or auth route get extra time.
   timeout: 60_000,

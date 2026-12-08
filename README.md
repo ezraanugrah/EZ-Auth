@@ -2,7 +2,7 @@
 
 **Authentication made easy.**
 
-> **Status: Phase 4 — hosted authentication and OIDC (in progress).** Phases 0, 1 and 3 were approved (the rest of Phase 3 deferred on 2026-12-08); Phase 2's console sign-in and layout are done. Each project now has branded hosted pages: sign-up with email verification, sign-in with a password, GitHub, Google or an emailed magic link, password reset and consent, returning the user to the application with an authorization code. Applications can revoke and introspect tokens and sign the user out (RP-initiated logout, with branded pages). Interoperability checks against a deployment are next. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Phase 4 — hosted authentication and OIDC (in progress).** Phases 0, 1 and 3 were approved (the rest of Phase 3 deferred on 2026-12-08); Phase 2's console sign-in and layout are done. Each project now has branded hosted pages: sign-up with email verification, sign-in with a password, GitHub, Google or an emailed magic link, password reset and consent, returning the user to the application with an authorization code. Applications can revoke and introspect tokens and sign the user out (RP-initiated logout, with branded pages). openid-client and Auth.js sign users in through the live hosted pages, and one project refuses another's clients and tokens (checked against the deployment). Phase 4 is complete and waits for review; the Next.js SDK (Phase 5) comes next. Progress: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Live deployment
 

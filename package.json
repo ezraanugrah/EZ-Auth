@@ -18,6 +18,7 @@
     "typecheck": "tsc --noEmit -p . && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:interop": "playwright test -c playwright.interop.config.ts",
     "build": "npm run build -w @ezauth/console -w @ezauth/auth",
     "db:generate": "npm run db:generate -w @ezauth/db",
     "db:migrate": "npm run db:migrate -w @ezauth/db",
