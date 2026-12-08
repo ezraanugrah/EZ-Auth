@@ -73,15 +73,16 @@ jobs:
         run: npm run build
 
       - name: End-to-end and accessibility (Chrome)
-        # Starts the console dev server and runs e2e/ in the runner's Google Chrome (no browser download).
-        # Developers sign up in the job's throwaway test database; the secret below is used only here.
+        # Starts the console and hosted auth dev servers and runs e2e/ in the runner's Google Chrome (no
+        # browser download). Developers and end users sign up in the job's throwaway test database; the
+        # secret below is used only here.
         env:
           DATABASE_URL: postgresql://ezauth:ezauth-ci@localhost:5432/ezauth_test
           EZAUTH_SECRET: ci-only-master-secret-not-used-anywhere-else-0123456789
           # Encrypts the social credentials saved by the tests, in the throwaway database only.
           EZAUTH_ENCRYPTION_KEYS: ci1:A4ERecvqZ50zcvF6JZc9890xbQVuDod-GxaHdjRlNsM
           CONSOLE_URL: http://localhost:3000
-          # The hosted auth app's URL (issuers on the setup pages); the auth app itself is not started.
+          # The hosted auth app (port 3001): issuers on the setup pages, and the hosted pages the tests use.
           AUTH_URL: http://localhost:3001
         run: npm run test:e2e
 

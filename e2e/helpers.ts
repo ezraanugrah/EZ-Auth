@@ -91,7 +91,8 @@ export async function createProject(page: Page, name: string, environment: "Deve
   await page.getByRole("radio", { name: new RegExp(`^${environment}`) }).check()
   expect(await violations(page)).toEqual([])
   await page.getByRole("button", { name: "Create project" }).click()
-  await expect(page).toHaveURL(/\/projects\/p_[a-f0-9]{16}$/)
+  // The new project's page compiles on its first visit, which is slow on a cold dev server.
+  await expect(page).toHaveURL(/\/projects\/p_[a-f0-9]{16}$/, { timeout: 30_000 })
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible()
   return page.url().split("/").pop() as string
 }

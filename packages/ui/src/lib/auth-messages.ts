@@ -1,4 +1,7 @@
-/** Words for the errors the auth API and its redirects can report. Never says whether an account exists. */
+/**
+ * Words for the errors the auth API and its redirects can report, shared by the console's sign-in pages and
+ * the hosted pages. Never says whether an account exists.
+ */
 export function authErrorMessage(error: { code?: string; status?: number } | string | null | undefined) {
   if (!error) return null
   const code = (typeof error === "string" ? error : (error.code ?? "")).toUpperCase()
@@ -23,6 +26,8 @@ export function authErrorMessage(error: { code?: string; status?: number } | str
     case "STATE_MISMATCH":
     case "PLEASE_RESTART_THE_PROCESS":
       return "The sign-in took too long or was opened in another browser. Try again."
+    case "INVALID_SIGNATURE":
+      return "This sign-in page has expired. Go back to the app and sign in again."
     default:
       return "Something went wrong. Try again."
   }

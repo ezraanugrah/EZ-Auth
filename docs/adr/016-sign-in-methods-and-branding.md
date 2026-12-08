@@ -1,7 +1,7 @@
 # ADR 016 — Sign-in methods, social credentials and branding in the console
 
 - **Status:** accepted on 2026-12-08; implemented in Phase 3 (task 3.2). The owner chose to finish this task, defer the rest of Phase 3 and then start Phase 4.
-- **Related:** [ADR 009](009-stored-secret-encryption.md) · [ADR 015](015-projects-and-applications.md) · [Design System §5](../DESIGN_SYSTEM.md#5-hosted-pages) · [Security §2](../SECURITY.md) · code in `apps/console/lib/project-settings.ts`, `apps/console/lib/sign-in-settings.ts`, `packages/ui/src/lib/color.ts`
+- **Related:** [ADR 009](009-stored-secret-encryption.md) · [ADR 015](015-projects-and-applications.md) · [Design System §5](../DESIGN_SYSTEM.md#5-hosted-pages) · [Security §2](../SECURITY.md) · code in `apps/console/lib/project-settings.ts`, `packages/tenancy/src/settings.ts` (moved from the console in Phase 4.1), `packages/ui/src/lib/color.ts`
 
 ## Context
 

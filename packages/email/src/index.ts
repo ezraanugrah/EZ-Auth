@@ -1,3 +1,4 @@
+export { type AuthEmail, type AuthEmailSenderOptions, createAuthEmailSender } from "./sender.ts"
 export {
   createMailer,
   createSmtpMailer,

@@ -1,10 +1,9 @@
 "use client"
 
-import { Alert, AuthCard, Button, Field, Input } from "@ezauth/ui"
+import { Alert, AuthCard, Button, Field, Input, useHydrated } from "@ezauth/ui"
 import Link from "next/link"
 import { type FormEvent, useState } from "react"
 import { authClient, authErrorMessage } from "../../../lib/auth-client"
-import { useHydrated } from "../../../lib/use-hydrated"
 
 export function ForgotPasswordForm({ development }: { development: boolean }) {
   const hydrated = useHydrated()

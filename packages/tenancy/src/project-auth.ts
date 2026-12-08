@@ -36,11 +36,18 @@ export interface TenantProject {
   refreshTtl: number
 }
 
+/** How long a project's verification and reset links work. The emails say so. */
+export const PROJECT_EMAIL_LINK_MINUTES = 60
+
 export interface EmailMessage {
   kind: "verify-email" | "reset-password"
   to: string
+  /** A bearer secret: it only ever goes in the email itself (and the local development mailbox). */
   url: string
   projectRef: string
+  /** Who the email is from, as the end user knows it. */
+  projectName: string
+  expiresInMinutes: number
 }
 
 export interface TenantRuntimeOptions {
@@ -51,6 +58,11 @@ export interface TenantRuntimeOptions {
   /** EZAUTH_SECRET: per-project secrets are derived from it. */
   masterSecret: string
   sendEmail: (message: EmailMessage) => Promise<void>
+  /**
+   * Runs emails after the answer is sent (`waitUntil` on Vercel), so how long the mail server takes never
+   * shows in response times (no account enumeration by timing). Without it, emails are awaited.
+   */
+  backgroundTasks?: (task: Promise<unknown>) => void
   loadProject: (ref: string) => Promise<TenantProject | null>
   /** Wraps the scoped adapter (tests record every call with it). */
   instrumentAdapter?: (factory: AdapterFactory, project: TenantProject) => AdapterFactory
@@ -78,6 +90,15 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
     project.id,
   )
   if (options.instrumentAdapter) database = options.instrumentAdapter(database, project)
+  const email = (kind: EmailMessage["kind"], to: string, url: string) =>
+    options.sendEmail({
+      kind,
+      to,
+      url,
+      projectRef: project.ref,
+      projectName: project.name,
+      expiresInMinutes: PROJECT_EMAIL_LINK_MINUTES,
+    })
 
   return betterAuth({
     appName: project.name,
@@ -92,14 +113,17 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
       minPasswordLength: 8,
       maxPasswordLength: 128,
       revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: PROJECT_EMAIL_LINK_MINUTES * 60,
       password: { hash: hashPassword, verify: ({ hash, password }) => verifyPassword(hash, password) },
-      sendResetPassword: ({ user, url }) =>
-        options.sendEmail({ kind: "reset-password", to: user.email, url, projectRef: project.ref }),
+      sendResetPassword: ({ user, url }) => email("reset-password", user.email, url),
     },
     emailVerification: {
       sendOnSignUp: true,
-      sendVerificationEmail: ({ user, url }) =>
-        options.sendEmail({ kind: "verify-email", to: user.email, url, projectRef: project.ref }),
+      expiresIn: PROJECT_EMAIL_LINK_MINUTES * 60,
+      // The verification link signs the user in, so the hosted pages can return them to the application
+      // that sent them (Roadmap 4.2).
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: ({ user, url }) => email("verify-email", user.email, url),
     },
     session: { expiresIn: project.sessionTtl },
     plugins: [
@@ -141,13 +165,28 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
           safeEqual(initialAccessToken, provisioningToken) ? { referenceId: project.id } : false,
       }),
     ],
-    rateLimit: { enabled: true, customStorage: projectRateLimitStorage(options.db, project.id) },
+    // Per IP and per project (Security §3.6), counted in identity.rate_limit: serverless instances share no
+    // memory. Per-email limits come later.
+    rateLimit: {
+      enabled: true,
+      customStorage: projectRateLimitStorage(options.db, project.id),
+      window: 60,
+      max: 100,
+      customRules: {
+        "/sign-in/email": { window: 60, max: 10 },
+        "/sign-up/email": { window: 3600, max: 5 },
+        "/request-password-reset": { window: 3600, max: 5 },
+        "/send-verification-email": { window: 3600, max: 5 },
+        "/reset-password": { window: 3600, max: 10 },
+      },
+    },
     advanced: {
       cookiePrefix: `ez_${project.ref}`,
       defaultCookieAttributes: { path: basePath },
       // Joins run as one statement through the composite relations in @ezauth/db, so the joined rows are
       // filtered by project in SQL. Without this the adapter fetches them with a second, unscoped lookup.
       database: { generateId: () => newId(), joins: true },
+      backgroundTasks: options.backgroundTasks ? { handler: options.backgroundTasks } : undefined,
     },
     telemetry: { enabled: false },
   })
@@ -182,6 +221,16 @@ export function buildProjectAuth(options: TenantRuntimeOptions, project: TenantP
       })
       if (!updated) throw new Error("The new OAuth application could not be marked as first party")
       return client
+    },
+    /** The name an application registered with, for "to continue to <application>"; null if unknown. */
+    async applicationName(clientId: string): Promise<string | null> {
+      if (!clientId) return null
+      const context = await auth.$context
+      const client = await context.adapter.findOne<{ name?: string | null; disabled?: boolean | null }>({
+        model: "oauthClient",
+        where: [{ field: "clientId", value: clientId }],
+      })
+      return client && !client.disabled ? (client.name ?? null) : null
     },
   }
 }

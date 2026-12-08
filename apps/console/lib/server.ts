@@ -4,12 +4,11 @@
  */
 
 import { existsSync } from "node:fs"
-import { appendFile, mkdir } from "node:fs/promises"
-import { dirname, resolve } from "node:path"
+import { resolve } from "node:path"
 import { parseEnv, secretString, z } from "@ezauth/config"
 import { createSecretBox, type SecretBox } from "@ezauth/crypto"
 import { type IdentityDatabase, identityDatabase } from "@ezauth/db"
-import { createSmtpMailer, type Mailer, renderAuthEmail, smtpConfigFromEnv } from "@ezauth/email"
+import { createAuthEmailSender, createSmtpMailer, type Mailer, smtpConfigFromEnv } from "@ezauth/email"
 import { createTenantRuntime, projectLoader, type TenantRuntime } from "@ezauth/tenancy"
 import { attachDatabasePool, waitUntil } from "@vercel/functions"
 import { drizzle } from "drizzle-orm/node-postgres"
@@ -43,31 +42,17 @@ export function consoleOrigin(env: Record<string, string | undefined> = process.
 export const DEV_MAILBOX = resolve(process.cwd(), "../../.ezauth-dev/mail.jsonl")
 
 /**
- * How the console sends its emails. Locally (and in tests) they go to the development mailbox and are
- * never sent. In production they go over SMTP when SMTP_* is set (ADR 014). Links are bearer secrets:
- * they are never logged in production, and neither are the addresses.
+ * How the console sends its emails (`createAuthEmailSender`): to the development mailbox locally, over SMTP
+ * in production when SMTP_* is set (ADR 014).
  */
 function emailSender(mailer: Mailer | undefined) {
-  return async (message: ConsoleEmail) => {
-    if (process.env.NODE_ENV !== "production") {
-      console.info(`[email] ${message.kind} for ${message.to}: ${message.url}`)
-      await mkdir(dirname(DEV_MAILBOX), { recursive: true })
-      await appendFile(DEV_MAILBOX, `${JSON.stringify({ ...message, at: new Date().toISOString() })}\n`)
-      return
-    }
-    if (!mailer) {
-      console.warn(`[email] not sent, SMTP is not configured (${message.kind})`)
-      return
-    }
-    const email = renderAuthEmail({
-      kind: message.kind,
-      productName: "EZ Auth",
-      url: message.url,
-      expiresInMinutes: EMAIL_LINK_MINUTES,
-    })
-    await mailer.send({ to: message.to, ...email })
-    console.info(`[email] sent (${message.kind})`)
-  }
+  const send = createAuthEmailSender({
+    development: process.env.NODE_ENV !== "production",
+    mailbox: DEV_MAILBOX,
+    mailer,
+  })
+  return (message: ConsoleEmail) =>
+    send({ ...message, productName: "EZ Auth", expiresInMinutes: EMAIL_LINK_MINUTES })
 }
 
 const authEnv = {

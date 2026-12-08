@@ -6,8 +6,9 @@ import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseEnv, secretString, z } from "@ezauth/config"
 import { identityDatabase } from "@ezauth/db"
+import { createAuthEmailSender, createSmtpMailer, smtpConfigFromEnv } from "@ezauth/email"
 import { createTenantRuntime, type EmailMessage, projectLoader, type TenantRuntime } from "@ezauth/tenancy"
-import { attachDatabasePool } from "@vercel/functions"
+import { attachDatabasePool, waitUntil } from "@vercel/functions"
 import pg from "pg"
 
 /**
@@ -24,13 +25,29 @@ export function publicOrigin(env: Record<string, string | undefined> = process.e
   throw new Error("Invalid environment:\n  AUTH_URL: required outside Vercel")
 }
 
-async function sendEmail(message: EmailMessage) {
-  if (process.env.NODE_ENV !== "production") {
-    console.info(`[email] ${message.kind} for ${message.to} (${message.projectRef}): ${message.url}`)
-    return
-  }
-  // No email provider until a domain exists (Resend). Links are bearer secrets: never logged in production.
-  console.warn(`[email] not sent, no provider configured (${message.kind}, project ${message.projectRef})`)
+/** Where development emails are kept (git-ignored, shared with the console), so the end-to-end tests can open the links. */
+export const DEV_MAILBOX = resolve(process.cwd(), "../../.ezauth-dev/mail.jsonl")
+
+/**
+ * Project emails (Roadmap 4.3): to the development mailbox locally, over SMTP in production when SMTP_* is
+ * set on this app (ADR 014). The project's name is the sender's name in the subject and text.
+ */
+function projectEmailSender() {
+  const smtp = smtpConfigFromEnv()
+  const send = createAuthEmailSender({
+    development: process.env.NODE_ENV !== "production",
+    mailbox: DEV_MAILBOX,
+    mailer: smtp ? createSmtpMailer(smtp) : undefined,
+  })
+  return (message: EmailMessage) =>
+    send({
+      kind: message.kind,
+      to: message.to,
+      url: message.url,
+      productName: message.projectName,
+      expiresInMinutes: message.expiresInMinutes,
+      tags: { projectRef: message.projectRef },
+    })
 }
 
 let runtime: TenantRuntime | undefined
@@ -59,7 +76,9 @@ export function tenantRuntime(): TenantRuntime {
     db,
     authUrl: publicOrigin(),
     masterSecret: env.EZAUTH_SECRET,
-    sendEmail,
+    sendEmail: projectEmailSender(),
+    // Emails are sent after the answer, kept alive by waitUntil on Vercel (outside Vercel they just run).
+    backgroundTasks: waitUntil,
     loadProject: projectLoader(db),
   })
   return runtime

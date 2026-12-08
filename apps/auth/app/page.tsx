@@ -6,7 +6,7 @@ export default function AuthHomePage() {
       </p>
       <h1 className="text-xl font-semibold">Sign-in service</h1>
       <p className="text-text-muted">
-        Each project's sign-in pages live under their own address. There are no projects here yet.
+        Each project's sign-in pages live under their own address. Sign in from the app you were using.
       </p>
     </main>
   )

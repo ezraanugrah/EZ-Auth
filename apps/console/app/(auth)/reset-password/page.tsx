@@ -1,7 +1,6 @@
-import { Alert, AuthCard, Button } from "@ezauth/ui"
+import { Alert, AuthCard, authErrorMessage, Button } from "@ezauth/ui"
 import type { Metadata } from "next"
 import Link from "next/link"
-import { authErrorMessage } from "../../../lib/auth-messages"
 import { authConfigured } from "../../../lib/server"
 import { NotConfigured } from "../not-configured"
 import { ResetPasswordForm } from "./reset-password-form"

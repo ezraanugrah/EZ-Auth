@@ -54,6 +54,7 @@ export { Spinner, type SpinnerProps } from "./components/spinner.tsx"
 export { Switch } from "./components/switch.tsx"
 export { TabLink, type TabLinkProps, TabNav } from "./components/tab-nav.tsx"
 export { Tooltip, type TooltipProps } from "./components/tooltip.tsx"
+export { authErrorMessage } from "./lib/auth-messages.ts"
 export { cn } from "./lib/cn.ts"
 export {
   brandVariables,
@@ -65,3 +66,4 @@ export {
   MIN_TEXT_CONTRAST,
   readableText,
 } from "./lib/color.ts"
+export { useHydrated } from "./lib/use-hydrated.ts"

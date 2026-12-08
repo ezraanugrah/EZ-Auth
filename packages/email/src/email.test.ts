@@ -1,6 +1,11 @@
+import { existsSync } from "node:fs"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import nodemailer from "nodemailer"
 import { describe, expect, it } from "vitest"
 import {
+  createAuthEmailSender,
   createMailer,
   EmailDeliveryError,
   renderAuthEmail,
@@ -163,5 +168,66 @@ describe("createMailer", () => {
     await expect(sending).rejects.toThrow("Email delivery failed (EAUTH 535 AUTH PLAIN)")
     const error = await sending.catch((e: Error) => e)
     expect(`${error} ${(error as Error).cause ?? ""}`).not.toMatch(/owner@gmail|token=|app-password/)
+  })
+})
+
+describe("createAuthEmailSender", () => {
+  const email = {
+    kind: "verify-email" as const,
+    to: "end.user@example.com",
+    url: "https://auth.example.com/p/p_abc12345/verify-email?token=secret-token",
+    productName: "Acme",
+    expiresInMinutes: 60,
+    tags: { projectRef: "p_abc12345" },
+  }
+
+  it("writes to the development mailbox and never sends locally", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ezauth-mail-"))
+    const mailbox = join(dir, "nested", "mail.jsonl")
+    const sent: unknown[] = []
+    const send = createAuthEmailSender({
+      development: true,
+      mailbox,
+      mailer: { send: async (m) => void sent.push(m), verify: async () => {} },
+    })
+    await send(email)
+    await send({ ...email, kind: "reset-password" })
+    const lines = (await readFile(mailbox, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+    expect(lines).toMatchObject([
+      { kind: "verify-email", to: email.to, url: email.url, projectRef: "p_abc12345" },
+      { kind: "reset-password", to: email.to, url: email.url, projectRef: "p_abc12345" },
+    ])
+    expect(sent).toEqual([])
+    await rm(dir, { recursive: true })
+  })
+
+  it("sends over SMTP in production, with the product's name, and skips when SMTP is not set", async () => {
+    const sent: Array<{ to: string; subject: string; text: string }> = []
+    const mailbox = join(tmpdir(), "ezauth-never-written.jsonl")
+    const send = createAuthEmailSender({
+      development: false,
+      mailbox,
+      mailer: { send: async (m) => void sent.push(m), verify: async () => {} },
+    })
+    await send(email)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.to).toBe(email.to)
+    expect(sent[0]?.subject).toBe("Verify your email for Acme")
+    expect(sent[0]?.text).toContain(email.url)
+
+    const warnings: string[] = []
+    const warn = console.warn
+    console.warn = (message: string) => void warnings.push(message)
+    try {
+      await createAuthEmailSender({ development: false, mailbox })(email)
+    } finally {
+      console.warn = warn
+    }
+    // The warning names the kind only: no address, no link.
+    expect(warnings).toEqual(["[email] not sent, SMTP is not configured (verify-email)"])
+    expect(existsSync(mailbox)).toBe(false)
   })
 })

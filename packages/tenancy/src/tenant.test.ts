@@ -605,12 +605,14 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       expect((await storageB.consume(key, rule)).allowed).toBe(true)
     })
 
-    it("limits sign-in attempts per project over HTTP", async () => {
+    it("limits sign-in attempts per project over HTTP (10 per minute per IP)", async () => {
       const ip = "192.0.2.10"
       const statuses: number[] = []
-      for (let i = 0; i < 6; i++) statuses.push((await signIn(a, EMAIL, "wrong-password", ip)).status)
-      expect(statuses).toContain(429)
+      for (let i = 0; i < 11; i++) statuses.push((await signIn(a, EMAIL, "wrong-password", ip)).status)
+      expect(statuses.slice(0, 10).every((status) => status === 401)).toBe(true)
+      expect(statuses[10]).toBe(429)
       expect((await signIn(b, EMAIL, "wrong-password", ip)).status).toBe(401)
+      expect((await signIn(a, EMAIL, "wrong-password", "192.0.2.11")).status).toBe(401)
     })
   })
 

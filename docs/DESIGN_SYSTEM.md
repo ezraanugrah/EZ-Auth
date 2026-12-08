@@ -31,6 +31,8 @@ Implemented as CSS variables in `packages/ui/src/styles/tokens.css` and exposed 
 | `--accent` | `#2563EB` | `#60A5FA` | Primary buttons, links, focus ring |
 | `--accent-hover` | `#1D4ED8` | `#93C5FD` | Hover of accent |
 | `--accent-fg` | `#FFFFFF` | `#09090B` | Text on accent |
+| `--link` | `#2563EB` | `#60A5FA` | Links (same as the accent; a hosted page's brand color never replaces it) |
+| `--focus` | `#2563EB` | `#60A5FA` | Focus ring and the focused input's border (same reason) |
 | `--success` | `#15803D` | `#4ADE80` | Verified, active |
 | `--warning` | `#B45309` | `#FBBF24` | Expiring, attention |
 | `--danger` | `#DC2626` | `#F87171` | Destructive actions, errors |
@@ -52,7 +54,7 @@ Implemented as CSS variables in `packages/ui/src/styles/tokens.css` and exposed 
 |---|---|
 | Spacing | 4 px grid: 4, 8, 12, 16, 24, 32, 48, 64 |
 | Radius | 6 px controls · 10 px cards and menus · 14 px dialogs and the hosted sign-in card · full for avatars and pills |
-| Borders | 1 px `--border`; focus ring 2 px `--accent` with 2 px offset |
+| Borders | 1 px `--border`; focus ring 2 px `--focus` with 2 px offset |
 | Shadow | Only on overlays (menus, dialogs, toasts): one soft shadow; cards use borders, not shadows |
 | Motion | 150–200 ms ease-out for overlays and toasts; none for layout; disabled under `prefers-reduced-motion` |
 | Icons | Lucide, 16 px in the console and 20 px on hosted pages, stroke 1.75 |
@@ -127,7 +129,7 @@ Every component has a light and dark example on the catalog page (`/dev/catalog`
                Secured by EZ Auth
 ```
 
-- **Project branding:** logo URL, primary color and theme (light, dark, auto). The button text color (white or `#09090b`) is chosen automatically for ≥ 4.5:1 contrast, and a color that cannot reach it is refused in the console. `brandVariables()` in `packages/ui/src/lib/color.ts` turns a color into the accent variables for the page's container; focus rings and links keep the design tokens ([ADR 016](adr/016-sign-in-methods-and-branding.md)). Set on the project's Branding page, with a live preview, since task 3.2.
+- **Project branding:** logo URL, primary color and theme (light, dark, auto). The button text color (white or `#09090b`) is chosen automatically for ≥ 4.5:1 contrast, and a color that cannot reach it is refused in the console. `brandVariables()` in `packages/ui/src/lib/color.ts` turns a color into the accent variables for the page's container; focus rings and links keep the design tokens (`--focus`, `--link`; [ADR 016](adr/016-sign-in-methods-and-branding.md)). Set on the project's Branding page, with a live preview, since task 3.2. The hosted pages apply it since task 4.2 ([ADR 017](adr/017-hosted-pages.md)); without a logo they show the project's initial on the brand color.
 - No custom HTML, CSS or scripts from developers (XSS and phishing risk); richer theming is a later, reviewed feature.
 - The application name ("to continue to Acme Web") comes from the OAuth client, so users see where they are going.
 - Correct `autocomplete` on every field (`email`, `current-password`, `new-password`, `one-time-code`) so password managers and passkeys work.

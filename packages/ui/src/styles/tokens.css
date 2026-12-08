@@ -22,6 +22,12 @@
   --accent: light-dark(#2563eb, #60a5fa);
   --accent-hover: light-dark(#1d4ed8, #93c5fd);
   --accent-fg: light-dark(#ffffff, #09090b);
+  /*
+   * Links and the focus ring. Same colors as the accent, but a hosted page's brand color replaces only the
+   * accent (`brandVariables`): a pale brand color would not give links 4.5:1 or the focus ring 3:1 (ADR 016).
+   */
+  --link: light-dark(#2563eb, #60a5fa);
+  --focus: light-dark(#2563eb, #60a5fa);
   --success: light-dark(#15803d, #4ade80);
   --warning: light-dark(#b45309, #fbbf24);
   --danger: light-dark(#dc2626, #f87171);
@@ -51,6 +57,8 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
+  --color-link: var(--link);
+  --color-focus: var(--focus);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
@@ -82,7 +90,7 @@
     -webkit-font-smoothing: antialiased;
   }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
   @media (prefers-reduced-motion: reduce) {

@@ -1,10 +1,19 @@
 "use client"
 
-import { Alert, AuthCard, Button, Divider, Field, Input, PasswordInput, SocialButton } from "@ezauth/ui"
+import {
+  Alert,
+  AuthCard,
+  Button,
+  Divider,
+  Field,
+  Input,
+  PasswordInput,
+  SocialButton,
+  useHydrated,
+} from "@ezauth/ui"
 import Link from "next/link"
 import { type FormEvent, useState } from "react"
 import { authClient, authErrorMessage } from "../../../lib/auth-client"
-import { useHydrated } from "../../../lib/use-hydrated"
 
 export function SignUpForm({ github, development }: { github: boolean; development: boolean }) {
   const hydrated = useHydrated()

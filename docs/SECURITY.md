@@ -90,7 +90,7 @@ Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-cur
 
 - `Content-Security-Policy` with per-request nonces, `default-src 'self'`, `frame-ancestors 'none'`, `form-action 'self'` plus the project's registered redirect origins on hosted pages.
 - `Strict-Transport-Security: max-age=63072000; includeSubDomains` (add `preload` once on our own domain).
-- `Referrer-Policy: no-referrer` on hosted pages (URLs can carry codes); `strict-origin-when-cross-origin` elsewhere.
+- `Referrer-Policy: no-referrer` on hosted pages (URLs can carry codes); `strict-origin-when-cross-origin` elsewhere. Done for every `/p/*` response of the hosted auth app since task 4.2, with `Cache-Control: no-store`; project logos are loaded with `referrerPolicy="no-referrer"` too.
 - `X-Content-Type-Options: nosniff`, `Permissions-Policy` denying camera, microphone, geolocation.
 - `Cache-Control: no-store` on every auth response.
 
@@ -105,7 +105,7 @@ Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-cur
 
 Counters live in Postgres (serverless functions share nothing in memory). The console uses Better Auth's database storage. Each project counts in `identity.rate_limit` with one atomic upsert per request (Better Auth `rateLimit.customStorage`), so concurrent requests cannot all pass a stale read. Vercel's firewall adds IP-level protection in front.
 
-- The Phase 1.4 runtime still uses Better Auth's default rules. The values in the table are configured with the hosted pages in Phase 3.
+- Since task 4.2 every project applies the per-IP rows (sign-in 10 per minute; sign-up, reset request and resend 5 per hour; reset 10 per hour), counted in `identity.rate_limit` per project ([ADR 017](adr/017-hosted-pages.md)).
 - The console applies the per-IP rows since Phase 2.1 (sign-in 10 per minute; sign-up, reset request and resend 5 per hour), counted in `console.rate_limit`. Per-email limits come later.
 - Limits are per IP and the IP comes from `X-Forwarded-For`, which Vercel sets. On any other host, the proxy must set that header and `advanced.ipAddress` must name it. Otherwise every client shares one bucket.
 

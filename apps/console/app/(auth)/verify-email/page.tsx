@@ -1,9 +1,8 @@
-import { Alert, AuthCard, Button } from "@ezauth/ui"
+import { Alert, AuthCard, authErrorMessage, Button } from "@ezauth/ui"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { consolePaths } from "../../../lib/auth"
-import { authErrorMessage } from "../../../lib/auth-messages"
 import { authConfigured, getSession } from "../../../lib/server"
 import { NotConfigured } from "../not-configured"
 

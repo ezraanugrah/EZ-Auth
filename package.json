@@ -2,7 +2,7 @@
   "name": "ezauth",
   "private": true,
   "type": "module",
-  "description": "EZ Auth — Authentication made easy.",
+  "description": "EZ Auth \u2014 Authentication made easy.",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -28,6 +28,7 @@
     "@biomejs/biome": "2.6.10",
     "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
+    "openid-client": "6.9.1",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

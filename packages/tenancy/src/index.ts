@@ -5,6 +5,7 @@ export {
   createTenantRuntime,
   type EmailMessage,
   type OAuthClientInput,
+  PROJECT_EMAIL_LINK_MINUTES,
   type ProjectAuth,
   projectBasePath,
   type TenantProject,

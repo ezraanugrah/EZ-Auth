@@ -16,6 +16,8 @@ test("a developer chooses sign-in methods and saves GitHub credentials that neve
   page,
   browser,
 }) => {
+  // Two developers, a project and eight saves, each checked with axe: longer than most tests.
+  test.slow()
   await signInNewDeveloper(page, "Methods Owner")
   const ref = await createProject(page, "Methods app", "Development")
   const tabs = page.getByRole("navigation", { name: "Project" })

@@ -25,11 +25,11 @@ const on = (foregrounds: string[], backgrounds: string[], minimum: number): Pair
 const pairs: Pair[] = [
   ...on(["text", "text-muted"], ["bg", "surface", "muted"], 4.5),
   // Links and status text (always with an icon or word, never color alone).
-  ...on(["accent", "success", "warning", "danger"], ["bg", "surface"], 4.5),
+  ...on(["accent", "link", "success", "warning", "danger"], ["bg", "surface"], 4.5),
   ...on(["accent-fg"], ["accent", "accent-hover"], 4.5),
   ...on(["danger-fg"], ["danger"], 4.5),
   // Borders of inputs, checkboxes and switches, and the focus ring.
-  ...on(["border-strong", "accent"], ["bg", "surface", "muted"], 3),
+  ...on(["border-strong", "accent", "focus"], ["bg", "surface", "muted"], 3),
 ]
 
 describe("design tokens", () => {
@@ -44,6 +44,8 @@ describe("design tokens", () => {
         "border-strong",
         "danger",
         "danger-fg",
+        "focus",
+        "link",
         "muted",
         "success",
         "surface",
