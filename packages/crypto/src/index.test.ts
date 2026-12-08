@@ -52,6 +52,7 @@ describe("createSecretBox", () => {
     const rotated = createSecretBox(`k2:${key(2)}, k1:${key(1)}`)
     expect(await rotated.decrypt(before)).toBe("old")
     const after = await rotated.encrypt("new")
+    expect(rotated.keyId).toBe("k2")
     await expect(createSecretBox(`k1:${key(1)}`).decrypt(after)).rejects.toThrow()
   })
 

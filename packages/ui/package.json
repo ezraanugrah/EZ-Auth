@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./color": "./src/lib/color.ts",
     "./styles.css": "./src/styles/tokens.css"
   },
   "scripts": {

@@ -78,6 +78,8 @@ jobs:
         env:
           DATABASE_URL: postgresql://ezauth:ezauth-ci@localhost:5432/ezauth_test
           EZAUTH_SECRET: ci-only-master-secret-not-used-anywhere-else-0123456789
+          # Encrypts the social credentials saved by the tests, in the throwaway database only.
+          EZAUTH_ENCRYPTION_KEYS: ci1:A4ERecvqZ50zcvF6JZc9890xbQVuDod-GxaHdjRlNsM
           CONSOLE_URL: http://localhost:3000
           # The hosted auth app's URL (issuers on the setup pages); the auth app itself is not started.
           AUTH_URL: http://localhost:3001

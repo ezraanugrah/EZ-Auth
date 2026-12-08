@@ -75,7 +75,7 @@ Based on shadcn/ui (Radix primitives, copied into the package and adapted), so w
 | Overlays | **`Dialog`**, **`Tooltip`**, **`Sheet`** (drawer from the left), `ConfirmDialog` (type the project name to delete), `Popover` |
 | Data | **`Avatar`** (initials, decorative), `Table` (sort, paging, empty state), `KeyValueList`, `Tabs`, `Pagination` |
 | Developer | **`CodeBlock`** (copy; syntax highlighting later), **`CopyField`** (read-only value with copy), **`CopyButton`**, `SecretReveal` (secret shown once: warning, copy, "I've saved it" to close), `EnvSnippet` (`.env` lines with copy) |
-| Layout | **`PageHeader`** (title, description, actions), **`Card`**, **`Separator`**, **`Logo`**, **`AppShell`** (skip link, top bar, sidebar from 1024 px, content), **`NavSection`** and **`NavLink`** (sidebar links with `aria-current`), `Section` |
+| Layout | **`PageHeader`** (title, description, actions), **`Card`**, **`Separator`**, **`Logo`**, **`AppShell`** (skip link, top bar, sidebar from 1024 px, content), **`NavSection`** and **`NavLink`** (sidebar links with `aria-current`), **`TabNav`** and **`TabLink`** (a project's pages as tabs, `aria-current`), `Section` |
 | Auth | **`AuthCard`**, **`SocialButton`** (GitHub, Google, following each provider's brand rules), **`Divider`** ("or"), `OtpInput` (Phase 7) |
 
 Every component has a light and dark example on the catalog page (`/dev/catalog`, development builds only) and is checked:
@@ -127,7 +127,7 @@ Every component has a light and dark example on the catalog page (`/dev/catalog`
                Secured by EZ Auth
 ```
 
-- **Project branding:** logo URL, primary color and theme (light, dark, auto). The button text color is chosen automatically for ≥ 4.5:1 contrast, and a color that cannot reach it is refused in the console.
+- **Project branding:** logo URL, primary color and theme (light, dark, auto). The button text color (white or `#09090b`) is chosen automatically for ≥ 4.5:1 contrast, and a color that cannot reach it is refused in the console. `brandVariables()` in `packages/ui/src/lib/color.ts` turns a color into the accent variables for the page's container; focus rings and links keep the design tokens ([ADR 016](adr/016-sign-in-methods-and-branding.md)). Set on the project's Branding page, with a live preview, since task 3.2.
 - No custom HTML, CSS or scripts from developers (XSS and phishing risk); richer theming is a later, reviewed feature.
 - The application name ("to continue to Acme Web") comes from the OAuth client, so users see where they are going.
 - Correct `autocomplete` on every field (`email`, `current-password`, `new-password`, `one-time-code`) so password managers and passkeys work.

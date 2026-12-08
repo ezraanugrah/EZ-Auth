@@ -5,25 +5,12 @@
  *
  * Needs AUTH_URL in the console's environment (the hosted auth app's URL), as on a configured deployment.
  */
-import { expect, type Page, test } from "@playwright/test"
-import { deleteCreatedDevelopers, signInNewDeveloper, violations } from "./helpers"
+import { expect, test } from "@playwright/test"
+import { createProject, deleteCreatedDevelopers, signInNewDeveloper, violations } from "./helpers"
 
 deleteCreatedDevelopers()
 
 const CALLBACK = "http://localhost:3000/api/auth/callback/ezauth"
-
-async function createProject(page: Page, name: string, environment: "Development" | "Production") {
-  await page.goto("/projects")
-  await page.getByRole("link", { name: "New project" }).first().click()
-  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible()
-  await page.getByLabel("Project name").fill(name)
-  await page.getByRole("radio", { name: new RegExp(`^${environment}`) }).check()
-  expect(await violations(page)).toEqual([])
-  await page.getByRole("button", { name: "Create project" }).click()
-  await expect(page).toHaveURL(/\/projects\/p_[a-f0-9]{16}$/)
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible()
-  return page.url().split("/").pop() as string
-}
 
 test("a developer creates a project, registers an app and sees its secret only once", async ({
   page,

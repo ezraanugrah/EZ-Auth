@@ -1,4 +1,4 @@
-import { Badge, Button, Card, CodeBlock, CopyField, EmptyState, PageHeader } from "@ezauth/ui"
+import { Badge, Button, Card, CodeBlock, CopyField, EmptyState } from "@ezauth/ui"
 import { AppWindow, Plus } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
@@ -7,6 +7,7 @@ import { getProject, listApplications, projectEndpoints } from "../../../../lib/
 import { consoleData, projectsConfigured, requireSession } from "../../../../lib/server"
 import { authJsSnippet, envSnippet } from "../../../../lib/snippets"
 import { ProjectsNotConfigured } from "../not-configured"
+import { ProjectHeader } from "./project-header"
 
 export const metadata: Metadata = { title: "Project setup" }
 
@@ -31,23 +32,11 @@ export default async function ProjectPage({ params }: { params: Promise<{ ref: s
 
   return (
     <>
-      <div className="grid gap-3">
-        <Link href="/projects" className="text-sm text-text-muted hover:text-text">
-          ← Projects
-        </Link>
-        <PageHeader
-          title={project.name}
-          description={
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="font-mono">{project.ref}</span>
-              <Badge variant={project.environment === "production" ? "success" : "neutral"}>
-                {project.environment === "production" ? "Production" : "Development"}
-              </Badge>
-            </span>
-          }
-          actions={applications.length > 0 ? newApplication : null}
-        />
-      </div>
+      <ProjectHeader
+        project={project}
+        current="setup"
+        actions={applications.length > 0 ? newApplication : null}
+      />
 
       <section aria-labelledby="endpoints" className="grid gap-4">
         <h2 id="endpoints" className="text-lg font-semibold">

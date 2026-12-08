@@ -52,5 +52,16 @@ export {
 export { Skeleton } from "./components/skeleton.tsx"
 export { Spinner, type SpinnerProps } from "./components/spinner.tsx"
 export { Switch } from "./components/switch.tsx"
+export { TabLink, type TabLinkProps, TabNav } from "./components/tab-nav.tsx"
 export { Tooltip, type TooltipProps } from "./components/tooltip.tsx"
 export { cn } from "./lib/cn.ts"
+export {
+  brandVariables,
+  contrastRatio,
+  DARK_TEXT,
+  HEX_COLOR,
+  isReadableBrandColor,
+  LIGHT_TEXT,
+  MIN_TEXT_CONTRAST,
+  readableText,
+} from "./lib/color.ts"

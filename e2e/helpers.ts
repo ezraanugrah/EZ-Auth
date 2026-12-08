@@ -81,3 +81,17 @@ export async function signInNewDeveloper(page: Page, name = "Shell Tester") {
   await expect(page).toHaveURL(/\/dashboard$/)
   return email
 }
+
+/** Creates a project through the console's form and returns its ref (the page is on its setup page). */
+export async function createProject(page: Page, name: string, environment: "Development" | "Production") {
+  await page.goto("/projects")
+  await page.getByRole("link", { name: "New project" }).first().click()
+  await expect(page.getByRole("heading", { level: 1, name: "New project" })).toBeVisible()
+  await page.getByLabel("Project name").fill(name)
+  await page.getByRole("radio", { name: new RegExp(`^${environment}`) }).check()
+  expect(await violations(page)).toEqual([])
+  await page.getByRole("button", { name: "Create project" }).click()
+  await expect(page).toHaveURL(/\/projects\/p_[a-f0-9]{16}$/)
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible()
+  return page.url().split("/").pop() as string
+}

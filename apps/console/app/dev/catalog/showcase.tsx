@@ -46,6 +46,8 @@ import {
   Spinner,
   StatusDot,
   Switch,
+  TabLink,
+  TabNav,
   Textarea,
   Tooltip,
 } from "@ezauth/ui"
@@ -258,6 +260,13 @@ export function Showcase({ idPrefix }: { idPrefix: string }) {
               </li>
             </NavSection>
           </div>
+          <TabNav label={`Example tabs (${idPrefix})`} className="w-72">
+            <TabLink href="#setup" active>
+              Setup
+            </TabLink>
+            <TabLink href="#sign-in-methods">Sign-in methods</TabLink>
+            <TabLink href="#branding">Branding</TabLink>
+          </TabNav>
           <div className="flex items-center gap-2">
             <Avatar name="Ada Lovelace" />
             <Avatar email="dev@example.com" />

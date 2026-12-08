@@ -7,6 +7,7 @@ import { existsSync } from "node:fs"
 import { appendFile, mkdir } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { parseEnv, secretString, z } from "@ezauth/config"
+import { createSecretBox, type SecretBox } from "@ezauth/crypto"
 import { type IdentityDatabase, identityDatabase } from "@ezauth/db"
 import { createSmtpMailer, type Mailer, renderAuthEmail, smtpConfigFromEnv } from "@ezauth/email"
 import { createTenantRuntime, projectLoader, type TenantRuntime } from "@ezauth/tenancy"
@@ -164,6 +165,27 @@ export function consoleData() {
   })
   data = { db, runtime, authUrl }
   return data
+}
+
+let box: SecretBox | null | undefined
+
+/**
+ * The encryption of stored secrets (ADR 009) from EZAUTH_ENCRYPTION_KEYS, or null when it is missing or
+ * not valid: projects' social credentials cannot be saved then. The keys never appear in a message.
+ */
+export function secretBox(): SecretBox | null {
+  if (box !== undefined) return box
+  loadRootEnv()
+  const keys = process.env.EZAUTH_ENCRYPTION_KEYS
+  box = null
+  if (keys) {
+    try {
+      box = createSecretBox(keys)
+    } catch {
+      console.warn("[config] EZAUTH_ENCRYPTION_KEYS is set but not valid; social credentials are off")
+    }
+  }
+  return box
 }
 
 /** Whether GitHub sign-in is configured (the owner's GitHub OAuth app). */

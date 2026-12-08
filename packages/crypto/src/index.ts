@@ -47,6 +47,8 @@ export function deriveSecret(masterSecret: string, salt: string, context: string
 }
 
 export interface SecretBox {
+  /** The newest key's ID, which `encrypt` names in every JWE header (stored to find rows to re-encrypt). */
+  readonly keyId: string
   /** Encrypts with the newest key: compact JWE, `dir` + `A256GCM`, with the key ID in the header. */
   encrypt(plaintext: string): Promise<string>
   /** Decrypts with the key named in the JWE header; fails for unknown keys or tampered values. */
@@ -77,6 +79,7 @@ export function createSecretBox(keys: string): SecretBox {
   const byKid = new Map(entries.map((entry) => [entry.kid, entry.key]))
 
   return {
+    keyId: newest.kid,
     async encrypt(plaintext) {
       return new CompactEncrypt(new TextEncoder().encode(plaintext))
         .setProtectedHeader({ alg: "dir", enc: "A256GCM", kid: newest.kid })

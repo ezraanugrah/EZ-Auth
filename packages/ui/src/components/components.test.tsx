@@ -10,6 +10,7 @@ import { Button } from "./button.tsx"
 import { Field } from "./field.tsx"
 import { Input } from "./input.tsx"
 import { PasswordInput } from "./password-input.tsx"
+import { TabLink, TabNav } from "./tab-nav.tsx"
 
 const parse = (html: string) => {
   const attr = (tag: string, name: string) => new RegExp(`<${tag}[^>]*\\s${name}="([^"]*)"`).exec(html)?.[1]
@@ -117,6 +118,22 @@ describe("AppShell and NavLink", () => {
     )
     expect(html).toContain('<nav aria-label="Console">')
     expect(html).toMatch(/<a aria-current="page"[^>]*href="\/a"/)
+    expect(html.match(/aria-current/g)).toHaveLength(1)
+  })
+})
+
+describe("TabNav", () => {
+  it("is a named navigation landmark that marks only the current tab", () => {
+    const html = renderToStaticMarkup(
+      <TabNav label="Project">
+        <TabLink href="/setup" active>
+          Setup
+        </TabLink>
+        <TabLink href="/branding">Branding</TabLink>
+      </TabNav>,
+    )
+    expect(html).toMatch(/^<nav aria-label="Project"[^>]*><ul[^>]*><li[^>]*><a aria-current="page"/)
+    expect(html).toMatch(/<a aria-current="page"[^>]*href="\/setup"/)
     expect(html.match(/aria-current/g)).toHaveLength(1)
   })
 })

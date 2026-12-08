@@ -84,7 +84,7 @@ Current state on Vercel (2026-12-07, [Architecture §6.4](ARCHITECTURE.md#64-cur
 - `EZAUTH_SECRET` is a sensitive variable with separate values for Production and Preview. All three Production projects (`ezauth-auth`, `ez-auth`, `ezauth-console`) share one value, rotated on 2026-12-07; the only copy outside Vercel is in the owner's macOS Keychain.
 - `DATABASE_URL` comes from the Neon integration. It is a plain variable, shared by every environment. Making it sensitive and giving previews their own database branch is open in task 1.5.
 - `SMTP_*` (ADR 014) is set by the owner on `ezauth-console`, Production only. The app password never passes through Claude or the repository.
-- `EZAUTH_ENCRYPTION_KEYS` is not set, because nothing uses it yet.
+- `EZAUTH_ENCRYPTION_KEYS` is not set yet. Since task 3.2 the console uses it to encrypt projects' GitHub and Google client secrets ([ADR 009](adr/009-stored-secret-encryption.md)); setting it on `ezauth-console` (and later on the hosted auth apps) waits for the owner. Without it the console refuses to save social credentials and says so.
 
 ### 3.5 HTTP security headers (both apps)
 
