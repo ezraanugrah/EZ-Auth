@@ -1,8 +1,9 @@
 /**
- * Hosted pages (Roadmap 4.2, 4.3): a developer registers an application and brands the project in the
+ * Hosted pages (Roadmap 4.2, 4.3, 4.5): a developer registers an application and brands the project in the
  * console. An end user of that application then signs up, verifies the email, signs in, resets the password
  * and allows access on the project's hosted pages, and the application gets tokens for them each time
- * (authorization code + PKCE with openid-client). axe finds no WCAG 2.2 A/AA violation on any page.
+ * (authorization code + PKCE with openid-client). The application then signs the user out of the hosted
+ * session (RP-initiated logout). axe finds no WCAG 2.2 A/AA violation on any page.
  *
  * Needs both apps: the console (baseURL) and the hosted auth app on AUTH_URL (playwright.config.ts).
  */
@@ -23,6 +24,7 @@ test.describe.configure({ mode: "serial" })
 
 const AUTH = "http://localhost:3001"
 const CALLBACK = "http://localhost:3999/callback"
+const POST_LOGOUT = "http://localhost:3999/signed-out"
 const BRAND = "#7c3aed"
 const password = "end user passphrase 1"
 const endUser = `end-user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@${DOMAIN}`
@@ -33,6 +35,8 @@ let config: oidc.Configuration
 let owner: BrowserContext
 /** The application: its callback page (it exchanges the code from the test, with openid-client). */
 let app: Server
+/** The ID token of the last finished sign-in: the application's hint when it signs the user out. */
+let lastIdToken: string
 
 /** The application's side: an authorization request with PKCE, and the code exchange at its callback. */
 async function startSignIn(extra: Record<string, string> = {}) {
@@ -58,6 +62,7 @@ async function startSignIn(extra: Record<string, string> = {}) {
         expectedNonce: nonce,
         idTokenExpected: true,
       })
+      lastIdToken = tokens.id_token as string
       return tokens.claims()
     },
   }
@@ -78,7 +83,8 @@ test.beforeAll(async ({ browser }, testInfo) => {
 
   await page.getByRole("link", { name: "New application" }).click()
   await page.getByLabel("Application name").fill("Hosted Web")
-  await page.getByLabel("Redirect URIs").fill(CALLBACK)
+  await page.getByLabel("Redirect URIs", { exact: true }).fill(CALLBACK)
+  await page.getByLabel("Post-logout redirect URIs").fill(POST_LOGOUT)
   await page.getByRole("button", { name: "Create application" }).click()
   await expect(page.getByText("Hosted Web is registered")).toBeVisible()
   const field = (name: string) =>
@@ -219,6 +225,52 @@ test("an application can still ask for consent, and the user can deny it", async
   await page.getByRole("button", { name: "Deny" }).click()
   await expect(page).toHaveURL((url) => url.href.startsWith(`${CALLBACK}?`))
   expect(new URL(page.url()).searchParams.get("error")).toBe("access_denied")
+})
+
+test("the application signs the user out of the hosted session (Roadmap 4.5)", async ({ page }) => {
+  const signInOnPage = async () => {
+    await page.getByLabel("Email").fill(endUser)
+    await page.getByLabel("Password", { exact: true }).fill("a brand new passphrase 2")
+    await page.getByRole("button", { name: "Continue" }).click()
+  }
+  const signIn = await startSignIn()
+  await page.goto(signIn.url)
+  await signInOnPage()
+  await signIn.finish(page)
+
+  // With the ID token as its hint, the application gets the user back at once, with its state.
+  const withHint = { id_token_hint: lastIdToken, post_logout_redirect_uri: POST_LOGOUT, state: "bye" }
+  await page.goto(oidc.buildEndSessionUrl(config, withHint).href)
+  await expect(page).toHaveURL(`${POST_LOGOUT}?state=bye`)
+  await expect(page.getByText("Back in the app")).toBeVisible()
+
+  // The hosted session has ended: the next authorization needs a sign-in again.
+  const next = await startSignIn()
+  await page.goto(next.url)
+  await expect(page).toHaveURL(new RegExp(`^${AUTH}/p/${ref}/sign-in\\?`))
+  await signInOnPage()
+  await next.finish(page)
+
+  // Without a hint, the user confirms on the project's own page first.
+  const withoutHint = { post_logout_redirect_uri: POST_LOGOUT, state: "asked" }
+  await page.goto(oidc.buildEndSessionUrl(config, withoutHint).href)
+  await expect(page).toHaveURL(`${AUTH}/p/${ref}/confirm-sign-out`)
+  await expect(page.getByRole("heading", { level: 1, name: "Sign out of Hosted App?" })).toBeVisible()
+  await expect(page.getByText(`You're signed in as ${endUser}.`)).toBeVisible()
+  const confirm = page.getByRole("button", { name: "Sign out" })
+  await expect(confirm).toHaveCSS("background-color", "rgb(124, 58, 237)")
+  expect(await violations(page)).toEqual([])
+  await confirm.click()
+  await expect(page).toHaveURL(`${POST_LOGOUT}?state=asked`)
+
+  // With nowhere registered to return to, the user stays on the project's signed-out page.
+  await page.goto(oidc.buildEndSessionUrl(config, {}).href)
+  await expect(page.getByRole("heading", { level: 1, name: "You're signed out of Hosted App" })).toBeVisible()
+  await page.getByRole("button", { name: "Continue" }).click()
+  await expect(page).toHaveURL(`${AUTH}/p/${ref}/signed-out`)
+  await expect(page.getByRole("heading", { level: 1, name: "You're signed out of Hosted App" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Sign in again" })).toBeVisible()
+  expect(await violations(page)).toEqual([])
 })
 
 test("the project's theme wins over the system's, and unknown projects answer 404", async ({ page }) => {

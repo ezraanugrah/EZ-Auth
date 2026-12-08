@@ -32,12 +32,12 @@ test("a developer creates a project, registers an app and sees its secret only o
 
   await page.getByRole("link", { name: "New application" }).click()
   await page.getByLabel("Application name").fill("My Next App (web)")
-  await page.getByLabel("Redirect URIs").fill("http://192.168.1.20:3000/callback")
+  await page.getByLabel("Redirect URIs", { exact: true }).fill("http://192.168.1.20:3000/callback")
   await page.getByRole("button", { name: "Create application" }).click()
   await expect(page.getByRole("main").getByRole("alert")).toContainText("must use https")
   await expect(page.getByLabel("Application name")).toHaveValue("My Next App (web)")
 
-  await page.getByLabel("Redirect URIs").fill(CALLBACK)
+  await page.getByLabel("Redirect URIs", { exact: true }).fill(CALLBACK)
   await page.getByRole("button", { name: "Create application" }).click()
   await expect(page.getByText("My Next App (web) is registered")).toBeVisible()
   const secret =
@@ -79,11 +79,13 @@ test("production projects refuse http://localhost redirect URIs", async ({ page 
   await createProject(page, "Live app", "Production")
   await page.getByRole("link", { name: "New application" }).click()
   await page.getByLabel("Application name").fill("Live web")
-  await page.getByLabel("Redirect URIs").fill(CALLBACK)
+  await page.getByLabel("Redirect URIs", { exact: true }).fill(CALLBACK)
   await page.getByRole("button", { name: "Create application" }).click()
   await expect(page.getByRole("main").getByRole("alert")).toContainText("development projects only")
 
-  await page.getByLabel("Redirect URIs").fill("https://live-app.example.com/api/auth/callback/ezauth")
+  await page
+    .getByLabel("Redirect URIs", { exact: true })
+    .fill("https://live-app.example.com/api/auth/callback/ezauth")
   await page.getByRole("button", { name: "Create application" }).click()
   await expect(page.getByText("Live web is registered")).toBeVisible()
 })

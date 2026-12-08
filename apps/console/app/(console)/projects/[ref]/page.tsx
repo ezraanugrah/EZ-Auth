@@ -79,6 +79,18 @@ export default async function ProjectPage({ params }: { params: Promise<{ ref: s
                       ))}
                     </ul>
                   </div>
+                  {app.postLogoutRedirectUris.length > 0 ? (
+                    <div className="grid gap-1">
+                      <span className="text-sm font-medium">Post-logout redirect URIs</span>
+                      <ul className="grid gap-1 font-mono text-sm text-text-muted">
+                        {app.postLogoutRedirectUris.map((uri) => (
+                          <li key={uri} className="break-all">
+                            {uri}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                 </Card>
               </li>
             ))}

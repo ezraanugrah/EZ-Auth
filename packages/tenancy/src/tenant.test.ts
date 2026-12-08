@@ -18,6 +18,7 @@ import { createLocalJWKSet, decodeJwt, type JSONWebKeySet, jwtVerify } from "jos
 import * as oidc from "openid-client"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { handleProjectRequest } from "./http.ts"
 import {
   buildProjectAuth,
   createTenantRuntime,
@@ -305,12 +306,12 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       return tenant.auth.handler(new Request(target, { method, headers, body, redirect: "manual" }))
     }
     const viaRuntime: oidc.CustomFetch = (target, options) => fetchViaRuntime(target, options as RequestInit)
-    const discover = (tenant: ProjectAuth) =>
+    const discover = (tenant: ProjectAuth, registered = client) =>
       oidc.discovery(
         new URL(tenant.issuer),
-        client.client_id,
+        registered.client_id,
         undefined,
-        oidc.ClientSecretBasic(client.client_secret as string),
+        oidc.ClientSecretBasic(registered.client_secret as string),
         {
           [oidc.customFetch]: viaRuntime,
         },
@@ -343,6 +344,9 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
         expect(metadata.code_challenge_methods_supported).toEqual(["S256"])
         expect(metadata.response_types_supported).toEqual(["code"])
         expect(metadata.grant_types_supported).toEqual(["authorization_code", "refresh_token"])
+        expect(metadata.revocation_endpoint).toBe(`${tenant.issuer}/oauth2/revoke`)
+        expect(metadata.introspection_endpoint).toBe(`${tenant.issuer}/oauth2/introspect`)
+        expect(metadata.end_session_endpoint).toBe(`${tenant.issuer}/oauth2/end-session`)
       }
       const kids = (set: JSONWebKeySet) => set.keys.map((key) => key.kid)
       expect(jwks.a.keys.every((key) => key.alg === "RS256")).toBe(true)
@@ -596,6 +600,8 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       expect(await oauthError(refreshAtB)).toBe("invalid_client")
       const introspection = await oidc.tokenIntrospection(configB, rotated.access_token).catch((e) => e)
       expect(await oauthError(introspection)).toBe("invalid_client")
+      const revocation = await oidc.tokenRevocation(configB, rotated.access_token).catch((e) => e)
+      expect(await oauthError(revocation)).toBe("invalid_client")
 
       const authorizeAtB = oidc.buildAuthorizationUrl(configB, {
         redirect_uri: REDIRECT,
@@ -605,6 +611,161 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       })
       const response = await call(b, authorizeAtB.href)
       expect(response.headers.get("location") ?? "").not.toMatch(/[?&]code=/)
+    })
+
+    /** A new session for the OIDC user in project A, and the application's tokens from it. */
+    const signedInApp = async (configuration = config) => {
+      const cookie = cookiesOf(await signIn(a, email, password))
+      const verifier = oidc.randomPKCECodeVerifier()
+      const authorizationUrl = oidc.buildAuthorizationUrl(configuration, {
+        redirect_uri: REDIRECT,
+        scope: "openid email offline_access",
+        code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
+        code_challenge_method: "S256",
+        state: "app-state",
+      })
+      const authorize = await call(a, authorizationUrl.href, { cookie })
+      const appTokens = await oidc.authorizationCodeGrant(
+        configuration,
+        new URL(authorize.headers.get("location") ?? ""),
+        { pkceCodeVerifier: verifier, expectedState: "app-state", idTokenExpected: true },
+      )
+      return { cookie, tokens: appTokens, idToken: appTokens.id_token as string }
+    }
+    const sessionOf = async (cookie: string) =>
+      (await (await call(a, "/get-session", { cookie })).json()) as { session: { id: string } } | null
+
+    it("introspects and revokes tokens only for the client that authenticates (RFC 7662, RFC 7009)", async () => {
+      const { tokens: app } = await signedInApp()
+      const active = await oidc.tokenIntrospection(config, app.access_token)
+      expect(active).toMatchObject({ active: true, client_id: client.client_id })
+
+      // Both endpoints need the client's authentication.
+      const form = { "content-type": "application/x-www-form-urlencoded" }
+      for (const endpoint of ["/oauth2/introspect", "/oauth2/revoke"]) {
+        const anonymous = await a.auth.handler(
+          new Request(`${a.issuer}${endpoint}`, {
+            method: "POST",
+            headers: { ...form, "x-forwarded-for": nextIp() },
+            body: new URLSearchParams({ token: app.access_token }).toString(),
+          }),
+        )
+        expect(anonymous.status, endpoint).toBe(401)
+      }
+
+      await expectScopedTo(a, () => oidc.tokenRevocation(config, app.access_token))
+      expect((await oidc.tokenIntrospection(config, app.access_token)).active).toBe(false)
+      const bearer = { authorization: `Bearer ${app.access_token}` }
+      expect((await call(a, "/oauth2/userinfo", { headers: bearer })).status).toBe(401)
+
+      await oidc.tokenRevocation(config, app.refresh_token as string, { token_type_hint: "refresh_token" })
+      const refresh = await oidc.refreshTokenGrant(config, app.refresh_token as string).catch((e) => e)
+      expect(await oauthError(refresh)).toBe("invalid_grant")
+    })
+
+    describe("RP-initiated logout (OIDC RP-Initiated Logout 1.0)", () => {
+      const POST_LOGOUT = "https://app.example.test/signed-out"
+      let logoutClient: { client_id: string; client_secret?: string }
+      let logoutConfig: oidc.Configuration
+
+      /** A top-level browser navigation (or form post) to project `tenant`, through the app's entry point. */
+      const browse = (tenant: ProjectAuth, target: string, cookie = "", form?: Record<string, string>) =>
+        handleProjectRequest(
+          runtime,
+          new Request(target, {
+            method: form ? "POST" : "GET",
+            headers: {
+              accept: "text/html",
+              "sec-fetch-mode": "navigate",
+              "x-forwarded-for": nextIp(),
+              ...(cookie ? { cookie } : {}),
+              ...(form ? { origin: AUTH_URL, "content-type": "application/x-www-form-urlencoded" } : {}),
+            },
+            body: form ? new URLSearchParams(form).toString() : undefined,
+            redirect: "manual",
+          }),
+          tenant.project.ref,
+        )
+      const endSessionUrl = (configuration: oidc.Configuration, parameters: Record<string, string>) =>
+        oidc.buildEndSessionUrl(configuration, parameters).href
+
+      beforeAll(async () => {
+        logoutClient = await a.createOAuthClient({
+          client_name: "Logout app",
+          redirect_uris: [REDIRECT],
+          post_logout_redirect_uris: [POST_LOGOUT],
+          token_endpoint_auth_method: "client_secret_basic",
+          grant_types: ["authorization_code", "refresh_token"],
+        })
+        logoutConfig = await discover(a, logoutClient)
+      })
+
+      it("puts the session in the ID token, for the logout hint", async () => {
+        const { cookie, idToken } = await signedInApp(logoutConfig)
+        expect(decodeJwt(idToken).sid).toBe((await sessionOf(cookie))?.session.id)
+      })
+
+      it("ends the session the hint names and returns to the registered URI with state", async () => {
+        const { cookie, idToken, tokens: app } = await signedInApp(logoutConfig)
+        const target = endSessionUrl(logoutConfig, {
+          id_token_hint: idToken,
+          post_logout_redirect_uri: POST_LOGOUT,
+          state: "bye",
+        })
+        const response = await expectScopedTo(a, () => browse(a, target, cookie))
+        expect(response.status).toBe(302)
+        expect(response.headers.get("location")).toBe(`${POST_LOGOUT}?state=bye`)
+        expect(response.headers.getSetCookie().some((c) => /session_token=;/.test(c))).toBe(true)
+        expect(await sessionOf(cookie)).toBeNull()
+        // The access token from that session stops working. An offline_access refresh token outlives the
+        // browser session (OIDC Back-Channel Logout 1.0 §2.7): an application that wants it gone revokes it.
+        expect((await oidc.tokenIntrospection(logoutConfig, app.access_token)).active).toBe(false)
+        const offline = await oidc.refreshTokenGrant(logoutConfig, app.refresh_token as string)
+        expect(offline.access_token).toBeTruthy()
+      })
+
+      it("never follows an unregistered URI: the user lands on the hosted signed-out page", async () => {
+        const { cookie, idToken } = await signedInApp(logoutConfig)
+        const target = endSessionUrl(logoutConfig, {
+          id_token_hint: idToken,
+          post_logout_redirect_uri: "https://evil.example/after",
+        })
+        const response = await browse(a, target, cookie)
+        expect(response.status).toBe(303)
+        expect(response.headers.get("location")).toBe(`/p/${a.project.ref}/signed-out?unregistered=1`)
+        expect(await sessionOf(cookie)).toBeNull()
+      })
+
+      it("asks the user first without a hint, then signs out from the hosted confirmation", async () => {
+        const { cookie } = await signedInApp(logoutConfig)
+        const target = endSessionUrl(logoutConfig, { post_logout_redirect_uri: POST_LOGOUT, state: "later" })
+        const asked = await browse(a, target, cookie)
+        expect(asked.status).toBe(303)
+        expect(asked.headers.get("location")).toBe(`/p/${a.project.ref}/confirm-sign-out`)
+        expect(await sessionOf(cookie)).not.toBeNull()
+        const confirmation = asked.headers.getSetCookie().find((c) => /logout/i.test(c.split("=")[0] ?? ""))
+        expect(confirmation).toMatch(new RegExp(`Path=/p/${a.project.ref}/oauth2/end-session/confirm`, "i"))
+
+        const confirmUrl = `${a.issuer}/oauth2/end-session/confirm`
+        const withoutState = await browse(a, confirmUrl, cookie, { action: "confirm" })
+        expect(withoutState.headers.get("location")).toBe(`/p/${a.project.ref}/signed-out?error=expired`)
+        expect(await sessionOf(cookie)).not.toBeNull()
+
+        const confirmed = await browse(a, confirmUrl, `${cookie}; ${cookiesOf(asked)}`, { action: "confirm" })
+        expect(confirmed.status).toBe(302)
+        expect(confirmed.headers.get("location")).toBe(`${POST_LOGOUT}?state=later`)
+        expect(await sessionOf(cookie)).toBeNull()
+      })
+
+      it("refuses another project's hint and leaves the session alone", async () => {
+        const { cookie, idToken } = await signedInApp(logoutConfig)
+        const atB = await discover(b, logoutClient)
+        const target = endSessionUrl(atB, { id_token_hint: idToken, post_logout_redirect_uri: POST_LOGOUT })
+        const response = await browse(b, target)
+        expect(response.status).toBe(303)
+        expect(response.headers.get("location")).toBe(`/p/${b.project.ref}/signed-out?error=invalid`)
+        expect(await sessionOf(cookie)).not.toBeNull()
+      })
     })
   })
 

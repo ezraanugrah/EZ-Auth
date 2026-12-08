@@ -22,6 +22,7 @@ import {
   projectEndpoints,
   redirectUriProblem,
   validateName,
+  validatePostLogoutRedirectUris,
   validateRedirectUris,
 } from "./projects.ts"
 
@@ -54,6 +55,20 @@ describe("redirect URI rules", () => {
     expect(() => validateRedirectUris("  ", "production")).toThrow(InputError)
     const many = Array.from({ length: 11 }, (_, i) => `https://a.test/${i}`).join("\n")
     expect(() => validateRedirectUris(many, "production")).toThrow("at most 10")
+  })
+
+  it("accepts no post-logout redirect URIs, and checks the ones given like redirect URIs", () => {
+    expect(validatePostLogoutRedirectUris("", "production")).toEqual([])
+    expect(validatePostLogoutRedirectUris(undefined, "production")).toEqual([])
+    expect(validatePostLogoutRedirectUris("http://localhost:3000/\n", "development")).toEqual([
+      "http://localhost:3000/",
+    ])
+    expect(() => validatePostLogoutRedirectUris("http://app.example.com/", "production")).toThrow(
+      "must use https",
+    )
+    expect(() => validatePostLogoutRedirectUris("https://app.example.com/*", "production")).toThrow(
+      "wildcard",
+    )
   })
 
   it("keeps names on one line and short", () => {
@@ -156,6 +171,7 @@ describe.skipIf(!url)("projects in the database", () => {
       name: "Web",
       type: "web",
       redirectUris: "http://localhost:3000/api/auth/callback/ezauth",
+      postLogoutRedirectUris: "http://localhost:3000/signed-out",
     })
     expect(web.clientSecret).toEqual(expect.any(String))
     const spa = await createApplication({ db, runtime }, ada, target, {
@@ -173,9 +189,9 @@ describe.skipIf(!url)("projects in the database", () => {
     expect(stored?.secret).toBe(hashToken(web.clientSecret as string))
 
     const apps = await listApplications(db, target.id)
-    expect(apps.map((app) => [app.name, app.type])).toEqual([
-      ["Web", "web"],
-      ["SPA", "spa"],
+    expect(apps.map((app) => [app.name, app.type, app.postLogoutRedirectUris])).toEqual([
+      ["Web", "web", ["http://localhost:3000/signed-out"]],
+      ["SPA", "spa", []],
     ])
     expect(JSON.stringify(apps)).not.toContain(web.clientSecret)
     expect(await listApplications(db, other.id)).toEqual([])

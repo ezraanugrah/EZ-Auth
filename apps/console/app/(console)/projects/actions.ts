@@ -52,6 +52,7 @@ export async function createApplicationAction(
     name: text(form, "name"),
     type: text(form, "type"),
     redirectUris: text(form, "redirectUris"),
+    postLogoutRedirectUris: text(form, "postLogoutRedirectUris"),
   }
   try {
     const created = await createApplication(data, user, target, values)

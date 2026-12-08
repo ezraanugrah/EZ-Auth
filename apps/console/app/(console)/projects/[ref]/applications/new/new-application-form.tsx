@@ -53,10 +53,8 @@ export function NewApplicationForm({
     )
   }
 
-  const example =
-    environment === "development"
-      ? `http://localhost:3000${authJsCallbackPath}`
-      : `https://your-app.vercel.app${authJsCallbackPath}`
+  const origin = environment === "development" ? "http://localhost:3000" : "https://your-app.vercel.app"
+  const example = `${origin}${authJsCallbackPath}`
   return (
     <Card className="max-w-2xl">
       <CardContent className="p-6">
@@ -104,6 +102,25 @@ export function NewApplicationForm({
               spellCheck={false}
               defaultValue={state.values?.redirectUris}
               placeholder={example}
+              className="font-mono"
+            />
+          </Field>
+          <Field
+            label="Post-logout redirect URIs (optional)"
+            help={
+              <>
+                Where your app may send users after signing them out of EZ Auth (RP-initiated logout), for
+                example <code className="font-mono">{origin}/</code>. One per line, matched exactly. Leave
+                empty if your app signs users out only on its own side.
+              </>
+            }
+          >
+            <Textarea
+              name="postLogoutRedirectUris"
+              rows={2}
+              spellCheck={false}
+              defaultValue={state.values?.postLogoutRedirectUris}
+              placeholder={`${origin}/`}
               className="font-mono"
             />
           </Field>

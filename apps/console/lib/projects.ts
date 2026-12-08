@@ -35,6 +35,8 @@ export interface ApplicationSummary {
   name: string
   type: ApplicationType
   redirectUris: string[]
+  /** Where the application may send users after signing them out (RP-initiated logout). */
+  postLogoutRedirectUris: string[]
   createdAt: Date | null
 }
 
@@ -88,7 +90,7 @@ export function redirectUriProblem(uri: string, environment: Environment): strin
 }
 
 /** One URI per line (or separated by spaces or commas), each checked, duplicates removed, at most 10. */
-export function validateRedirectUris(raw: unknown, environment: Environment): string[] {
+function validateUris(raw: unknown, environment: Environment, what: string): string[] {
   const uris = [
     ...new Set(
       (typeof raw === "string" ? raw : "")
@@ -97,14 +99,27 @@ export function validateRedirectUris(raw: unknown, environment: Environment): st
         .filter(Boolean),
     ),
   ]
-  if (uris.length === 0) throw new InputError("Enter at least one redirect URI.")
-  if (uris.length > MAX_REDIRECT_URIS)
-    throw new InputError(`Enter at most ${MAX_REDIRECT_URIS} redirect URIs.`)
+  if (uris.length > MAX_REDIRECT_URIS) throw new InputError(`Enter at most ${MAX_REDIRECT_URIS} ${what}.`)
   for (const uri of uris) {
     const problem = redirectUriProblem(uri, environment)
     if (problem) throw new InputError(`${uri} ${problem}.`)
   }
   return uris
+}
+
+/** The application's redirect URIs: at least one (see `validateUris`). */
+export function validateRedirectUris(raw: unknown, environment: Environment): string[] {
+  const uris = validateUris(raw, environment, "redirect URIs")
+  if (uris.length === 0) throw new InputError("Enter at least one redirect URI.")
+  return uris
+}
+
+/**
+ * Where the application may send users after RP-initiated logout (`post_logout_redirect_uri`): optional,
+ * checked like redirect URIs.
+ */
+export function validatePostLogoutRedirectUris(raw: unknown, environment: Environment): string[] {
+  return validateUris(raw, environment, "post-logout redirect URIs")
 }
 
 export function validateApplicationType(raw: unknown): ApplicationType {
@@ -223,6 +238,7 @@ export async function listApplications(
       clientId: oauthClient.clientId,
       name: oauthClient.name,
       redirectUris: oauthClient.redirectUris,
+      postLogoutRedirectUris: oauthClient.postLogoutRedirectUris,
       method: oauthClient.tokenEndpointAuthMethod,
       createdAt: oauthClient.createdAt,
     })
@@ -234,6 +250,7 @@ export async function listApplications(
     name: row.name ?? row.clientId,
     type: row.method === "none" ? "spa" : "web",
     redirectUris: row.redirectUris,
+    postLogoutRedirectUris: row.postLogoutRedirectUris ?? [],
     createdAt: row.createdAt,
   }))
 }
@@ -246,17 +263,22 @@ export async function createApplication(
   deps: { db: IdentityDatabase; runtime: TenantRuntime },
   developer: Developer,
   target: ProjectSummary,
-  input: { name: unknown; type: unknown; redirectUris: unknown },
+  input: { name: unknown; type: unknown; redirectUris: unknown; postLogoutRedirectUris?: unknown },
 ): Promise<{ clientId: string; clientSecret: string | null }> {
   const name = validateName(input.name, "application")
   const type = validateApplicationType(input.type)
   const redirectUris = validateRedirectUris(input.redirectUris, target.environment)
+  const postLogoutRedirectUris = validatePostLogoutRedirectUris(
+    input.postLogoutRedirectUris,
+    target.environment,
+  )
   const projectAuth = await deps.runtime.projectAuth(target.ref)
   if (!projectAuth) throw new Error("The project could not be loaded")
   const client = await projectAuth
     .createOAuthClient({
       client_name: name,
       redirect_uris: redirectUris,
+      ...(postLogoutRedirectUris.length > 0 ? { post_logout_redirect_uris: postLogoutRedirectUris } : {}),
       token_endpoint_auth_method: type === "spa" ? "none" : "client_secret_basic",
       grant_types: ["authorization_code", "refresh_token"],
     })
@@ -278,7 +300,7 @@ export async function createApplication(
     actorId: developer.id,
     action: "application.created",
     target: client.client_id,
-    metadata: { name, type, redirectUris },
+    metadata: { name, type, redirectUris, postLogoutRedirectUris },
   })
   return { clientId: client.client_id, clientSecret: client.client_secret ?? null }
 }

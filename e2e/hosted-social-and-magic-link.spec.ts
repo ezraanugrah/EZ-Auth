@@ -88,7 +88,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 
   await page.getByRole("link", { name: "New application" }).click()
   await page.getByLabel("Application name").fill("Link Web")
-  await page.getByLabel("Redirect URIs").fill(CALLBACK)
+  await page.getByLabel("Redirect URIs", { exact: true }).fill(CALLBACK)
   await page.getByRole("button", { name: "Create application" }).click()
   await expect(page.getByText("Link Web is registered")).toBeVisible()
   const field = (name: string) =>
