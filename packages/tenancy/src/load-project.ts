@@ -1,13 +1,17 @@
 import { consoleTables, type IdentityDatabase } from "@ezauth/db"
 import { and, eq, isNull } from "drizzle-orm"
 import type { TenantProject } from "./project-auth.ts"
+import { parseBrand, parseMethods } from "./settings.ts"
 
 /** The shape of a project reference (`console.project_ref_check`). */
 export const PROJECT_REF = /^p_[a-z0-9]{8,32}$/
 
 const { project, projectSettings } = consoleTables
 
-/** Loads what the tenant runtime needs about a project: one indexed query, live (not deleted) projects only. */
+/**
+ * Loads what the tenant runtime and the hosted pages need about a project: one indexed query, live (not
+ * deleted) projects only. Stored settings are checked again on the way in (`parseMethods`, `parseBrand`).
+ */
 export function projectLoader(db: IdentityDatabase) {
   return async (ref: string): Promise<TenantProject | null> => {
     if (!PROJECT_REF.test(ref)) return null
@@ -19,6 +23,7 @@ export function projectLoader(db: IdentityDatabase) {
         configVersion: project.configVersion,
         environment: project.environment,
         methods: projectSettings.methods,
+        brand: projectSettings.brand,
         sessionTtl: projectSettings.sessionTtl,
         refreshTtl: projectSettings.refreshTtl,
       })
@@ -27,14 +32,14 @@ export function projectLoader(db: IdentityDatabase) {
       .where(and(eq(project.ref, ref), isNull(project.deletedAt)))
       .limit(1)
     if (!row) return null
-    const methods = (row.methods ?? {}) as { password?: unknown }
     return {
       id: row.id,
       ref: row.ref,
       name: row.name,
       configVersion: row.configVersion,
       environment: row.environment === "production" ? "production" : "development",
-      passwordEnabled: methods.password === true,
+      methods: parseMethods(row.methods),
+      brand: parseBrand(row.brand),
       sessionTtl: row.sessionTtl,
       refreshTtl: row.refreshTtl,
     }

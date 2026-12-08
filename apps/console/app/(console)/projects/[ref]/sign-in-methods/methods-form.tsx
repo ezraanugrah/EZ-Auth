@@ -1,13 +1,8 @@
 "use client"
 
+import { type Method, type Methods, providerNames, type SocialProvider } from "@ezauth/tenancy/settings"
 import { Alert, Button, Card, CardContent, Switch } from "@ezauth/ui"
 import { type FormEvent, startTransition, useActionState, useId, useState } from "react"
-import {
-  type Method,
-  type Methods,
-  providerNames,
-  type SocialProvider,
-} from "../../../../../lib/sign-in-settings"
 import { type SettingsState, saveMethodsAction } from "../../settings-actions"
 
 const rows: Array<{ method: Method; label: string; help: string }> = [

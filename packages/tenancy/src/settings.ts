@@ -1,6 +1,7 @@
 /**
- * A project's sign-in methods and branding (Roadmap 3.2, ADR 016): their types and rules. Pure functions
- * without server dependencies, so the forms check what the server checks again.
+ * A project's sign-in methods and branding (Roadmap 3.2, ADR 016): their types and rules, shared by the
+ * console (its forms and its server) and the tenant runtime that serves the hosted pages. Pure functions
+ * without server dependencies (`@ezauth/tenancy/settings`), so the forms check what the server checks again.
  */
 import { HEX_COLOR, isReadableBrandColor } from "@ezauth/ui/color"
 

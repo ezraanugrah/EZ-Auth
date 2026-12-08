@@ -8,8 +8,6 @@
  */
 import type { SecretBox } from "@ezauth/crypto"
 import { consoleTables, type IdentityDatabase } from "@ezauth/db"
-import { and, eq, sql } from "drizzle-orm"
-import { type Developer, InputError, type ProjectSummary } from "./projects.ts"
 import {
   type Brand,
   colorProblem,
@@ -23,7 +21,9 @@ import {
   type SocialProvider,
   THEMES,
   type Theme,
-} from "./sign-in-settings.ts"
+} from "@ezauth/tenancy/settings"
+import { and, eq, sql } from "drizzle-orm"
+import { type Developer, InputError, type ProjectSummary } from "./projects.ts"
 
 const { project, projectSettings, socialConnection, auditEvent } = consoleTables
 

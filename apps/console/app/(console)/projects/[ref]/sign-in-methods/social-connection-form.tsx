@@ -1,5 +1,6 @@
 "use client"
 
+import { providerNames, type SocialProvider } from "@ezauth/tenancy/settings"
 import {
   Alert,
   Badge,
@@ -19,7 +20,6 @@ import {
   PasswordInput,
 } from "@ezauth/ui"
 import { useActionState, useId, useState } from "react"
-import { providerNames, type SocialProvider } from "../../../../../lib/sign-in-settings"
 import { removeSocialAction, type SettingsState, saveSocialAction } from "../../settings-actions"
 
 const guides: Record<SocialProvider, { create: string; href: string; callbackLabel: string }> = {

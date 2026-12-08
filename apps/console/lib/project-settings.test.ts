@@ -10,6 +10,7 @@ import { createSecretBox, newId, randomToken } from "@ezauth/crypto"
 import { consoleTables, identityDatabase } from "@ezauth/db"
 import { runMigrations } from "@ezauth/db/migrate"
 import { createTenantRuntime, projectLoader } from "@ezauth/tenancy"
+import { logoUrlProblem, normalizeColor, parseBrand, parseMethods } from "@ezauth/tenancy/settings"
 import { asc, eq, inArray, like } from "drizzle-orm"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -23,7 +24,6 @@ import {
   validateBrand,
 } from "./project-settings.ts"
 import { createProject, InputError, type ProjectSummary } from "./projects.ts"
-import { logoUrlProblem, normalizeColor, parseBrand, parseMethods } from "./sign-in-settings.ts"
 
 describe("branding rules", () => {
   it("accepts an https logo, a readable color and a theme; empty fields mean the defaults", () => {

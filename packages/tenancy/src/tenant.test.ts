@@ -17,7 +17,7 @@ import { eq, inArray } from "drizzle-orm"
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet, jwtVerify } from "jose"
 import * as oidc from "openid-client"
 import pg from "pg"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   buildProjectAuth,
   createTenantRuntime,
@@ -157,7 +157,8 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       name,
       configVersion: row.configVersion,
       environment: "development",
-      passwordEnabled: true,
+      methods: { password: true, magicLink: false, github: false, google: false },
+      brand: { logoUrl: null, color: null, theme: "auto" },
       sessionTtl: 7 * 24 * 3600,
       refreshTtl: 30 * 24 * 3600,
     })
@@ -368,14 +369,10 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       expect(anonymous.status).toBe(302)
       expect(anonymous.headers.get("location")).toMatch(new RegExp(`^/p/${a.project.ref}/sign-in\\?`))
 
+      // Applications created in the console are first party: no consent screen.
       const authorize = await call(a, authorizationUrl.href, { cookie: cookieA })
-      const consentPage = new URL(authorize.headers.get("location") ?? "", AUTH_URL)
-      expect(consentPage.pathname).toBe(`/p/${a.project.ref}/consent`)
-      const consent = await call(a, "/oauth2/consent", {
-        body: { accept: true, oauth_query: consentPage.search.slice(1) },
-        cookie: cookieA,
-      })
-      const { url: callback } = (await consent.json()) as { url: string }
+      expect(authorize.status).toBe(302)
+      const callback = authorize.headers.get("location") ?? ""
       expect(callback.startsWith(`${REDIRECT}?`)).toBe(true)
 
       tokens = await oidc.authorizationCodeGrant(config, new URL(callback), {
@@ -390,6 +387,62 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       const claims = tokens.claims()
       expect(claims?.email).toBe(email)
       expect(claims?.email_verified).toBe(true)
+    })
+
+    it("hands the authorization request to the hosted pages and back (Roadmap 4.2)", async () => {
+      const authorizationUrl = (extra: Record<string, string> = {}) =>
+        oidc
+          .buildAuthorizationUrl(config, {
+            redirect_uri: REDIRECT,
+            scope: "openid email",
+            code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            code_challenge_method: "S256",
+            state: "hosted-state",
+            ...extra,
+          })
+          .toString()
+
+      // The sign-in page gets the request signed by the provider, and can ask for a fresh signature as JSON.
+      const anonymous = await call(a, authorizationUrl())
+      const signInPage = new URL(anonymous.headers.get("location") ?? "", AUTH_URL)
+      expect(signInPage.pathname).toBe(`/p/${a.project.ref}/sign-in`)
+      expect(signInPage.searchParams.get("sig")).toBeTruthy()
+      const refreshed = await call(a, authorizationUrl(), { headers: { accept: "application/json" } })
+      const fresh = (await refreshed.json()) as { redirect: boolean; url: string }
+      expect(fresh.redirect).toBe(true)
+      expect(new URL(fresh.url, AUTH_URL).pathname).toBe(`/p/${a.project.ref}/sign-in`)
+
+      // Signing in from that page returns the application's redirect URI with a code, as JSON.
+      const oauthQuery = signInPage.search.slice(1)
+      const signedIn = await call(a, "/sign-in/email", { body: { email, password, oauth_query: oauthQuery } })
+      expect(signedIn.status).toBe(200)
+      const next = (await signedIn.json()) as { redirect: boolean; url: string }
+      expect(next.redirect).toBe(true)
+      const code = new URL(next.url)
+      expect(`${code.origin}${code.pathname}`).toBe(REDIRECT)
+      expect(code.searchParams.get("code")).toBeTruthy()
+      expect(code.searchParams.get("state")).toBe("hosted-state")
+
+      // The signature lasts as long as an authorization code (60 s): later the page must ask for a new one.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 })
+      try {
+        const late = await call(a, "/sign-in/email", { body: { email, password, oauth_query: oauthQuery } })
+        expect(late.status).toBe(400)
+        expect(((await late.json()) as { error?: string }).error).toBe("invalid_signature")
+      } finally {
+        vi.useRealTimers()
+      }
+
+      // First-party applications skip consent, but prompt=consent still shows the consent page.
+      const forced = await call(a, authorizationUrl({ prompt: "consent" }), { cookie: cookieA })
+      const consentPage = new URL(forced.headers.get("location") ?? "", AUTH_URL)
+      expect(consentPage.pathname).toBe(`/p/${a.project.ref}/consent`)
+      const consent = await call(a, "/oauth2/consent", {
+        body: { accept: true, oauth_query: consentPage.search.slice(1) },
+        cookie: cookieA,
+      })
+      const { url: afterConsent } = (await consent.json()) as { url: string }
+      expect(afterConsent.startsWith(`${REDIRECT}?`)).toBe(true)
     })
 
     it("signs ID tokens with project A's keys only", async () => {
@@ -509,12 +562,7 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       expect(new URL(authorizationUrl).searchParams.get("code_challenge_method")).toBe("S256")
 
       const authorize = await call(a, authorizationUrl, { cookie: cookieA })
-      const consentPage = new URL(authorize.headers.get("location") ?? "", AUTH_URL)
-      const consent = await call(a, "/oauth2/consent", {
-        body: { accept: true, oauth_query: consentPage.search.slice(1) },
-        cookie: cookieA,
-      })
-      const { url: callback } = (await consent.json()) as { url: string }
+      const callback = authorize.headers.get("location") ?? ""
 
       const finished = await appRequest(callback)
       expect(finished.headers.get("location")).toBe(`${app}/dashboard`)
@@ -584,7 +632,8 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
       expect(await load(a.project.ref)).toBeNull() // no settings row yet
       await db.insert(consoleTables.projectSettings).values({
         projectId: a.project.id,
-        methods: { password: true },
+        methods: { password: true, github: "yes" },
+        brand: { color: "#777777", logoUrl: "https://cdn.example.com/logo.svg", theme: "dark" },
         sessionTtl: 3600,
         refreshTtl: 86_400,
       })
@@ -594,7 +643,9 @@ describe.skipIf(!url)("tenant runtime: two projects on one database", () => {
         name: "Alpha",
         configVersion: 1,
         environment: "development",
-        passwordEnabled: true,
+        // Only `true` turns a method on; a stored color that fails the contrast rule is dropped.
+        methods: { password: true, magicLink: false, github: false, google: false },
+        brand: { logoUrl: "https://cdn.example.com/logo.svg", color: null, theme: "dark" },
         sessionTtl: 3600,
         refreshTtl: 86_400,
       })

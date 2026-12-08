@@ -1,5 +1,6 @@
 "use server"
 
+import { isSocialProvider, METHODS, providerNames, type SocialProvider } from "@ezauth/tenancy/settings"
 import { revalidatePath } from "next/cache"
 import {
   removeSocialConnection,
@@ -9,7 +10,6 @@ import {
 } from "../../../lib/project-settings"
 import { getProject, InputError, type ProjectSummary } from "../../../lib/projects"
 import { consoleData, requireSession, secretBox } from "../../../lib/server"
-import { isSocialProvider, METHODS, providerNames, type SocialProvider } from "../../../lib/sign-in-settings"
 
 export interface SettingsState {
   error?: string

@@ -1,5 +1,6 @@
 "use client"
 
+import type { Methods, Theme } from "@ezauth/tenancy/settings"
 import {
   AuthCard,
   Button,
@@ -12,7 +13,6 @@ import {
   SocialButton,
 } from "@ezauth/ui"
 import type { CSSProperties } from "react"
-import type { Methods, Theme } from "../../../../../lib/sign-in-settings"
 
 /**
  * What the hosted sign-in page will look like with these settings (the page itself comes with Roadmap

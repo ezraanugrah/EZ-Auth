@@ -182,18 +182,12 @@ try {
     (response.headers.get("content-type")?.includes("json")
       ? ((await response.json()) as { url?: string }).url
       : null)
-  const consentPage = new URL(next ?? "", origin)
+  // Applications created in the console are first party (Roadmap 4.1): no consent screen.
+  const callback = next ?? ""
   check(
-    consentPage.pathname === `/p/${env.PROJECT_REF}/consent`,
-    `authorize sends the user to consent (got ${response.status} ${next})`,
+    callback.startsWith(`${REDIRECT}?`),
+    `authorize redirects to the client with a code (got ${response.status} ${next})`,
   )
-  response = await send("/oauth2/consent", {
-    method: "POST",
-    cookie,
-    body: JSON.stringify({ accept: true, oauth_query: consentPage.search.slice(1) }),
-  })
-  const { url: callback } = (await response.json()) as { url: string }
-  check(callback?.startsWith(`${REDIRECT}?`), "consent redirects to the client with a code")
   const tokens = await oidc.authorizationCodeGrant(config, new URL(callback), {
     pkceCodeVerifier: verifier,
     expectedState: state,

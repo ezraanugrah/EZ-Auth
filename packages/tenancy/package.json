@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./settings": "./src/settings.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
@@ -14,6 +15,7 @@
     "@better-auth/oauth-provider": "1.7.29",
     "@ezauth/crypto": "*",
     "@ezauth/db": "*",
+    "@ezauth/ui": "*",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4"
   },

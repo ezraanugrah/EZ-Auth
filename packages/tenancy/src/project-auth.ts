@@ -15,6 +15,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { jwt } from "better-auth/plugins"
 import { projectRateLimitStorage } from "./rate-limit.ts"
 import { type AdapterFactory, scopedAdapter } from "./scoped-adapter.ts"
+import type { Brand, Methods } from "./settings.ts"
 import { tenancyPlugin } from "./tenancy-plugin.ts"
 
 /** What the runtime needs to know about a project (loaded from `console.project` and its settings). */
@@ -25,7 +26,10 @@ export interface TenantProject {
   configVersion: number
   /** Development projects also accept http redirect URIs on loopback hosts (localhost, 127.0.0.1, [::1]). */
   environment: "development" | "production"
-  passwordEnabled: boolean
+  /** Which sign-in methods are on (`project_settings.methods`). */
+  methods: Methods
+  /** What the hosted pages show (`project_settings.brand`); the runtime itself does not use it. */
+  brand: Brand
   /** Session lifetime in seconds. */
   sessionTtl: number
   /** OAuth refresh token lifetime in seconds. */
@@ -83,7 +87,7 @@ function createAuth(options: TenantRuntimeOptions, project: TenantProject, provi
     database,
     trustedOrigins: [options.authUrl],
     emailAndPassword: {
-      enabled: project.passwordEnabled,
+      enabled: project.methods.password,
       requireEmailVerification: true,
       minPasswordLength: 8,
       maxPasswordLength: 128,
@@ -157,12 +161,28 @@ export function buildProjectAuth(options: TenantRuntimeOptions, project: TenantP
     project,
     auth,
     issuer: `${options.authUrl}${projectBasePath(project.ref)}`,
-    /** Creates an OAuth application owned by the project. The client secret is returned once. */
-    createOAuthClient: (metadata: OAuthClientInput) =>
-      auth.api.registerOAuthClient({
+    /**
+     * Creates an OAuth application owned by the project. The client secret is returned once.
+     *
+     * Applications created in the console are the project's own (first party, Architecture §5): they skip
+     * the consent screen (`prompt=consent` still shows it) and may use RP-initiated logout. Registration
+     * cannot set either flag (RFC 7591 metadata), so they are set right after it, through the instance's
+     * scoped adapter.
+     */
+    async createOAuthClient(metadata: OAuthClientInput) {
+      const client = await auth.api.registerOAuthClient({
         body: metadata,
         headers: new Headers({ authorization: `Bearer ${provisioningToken}` }),
-      }),
+      })
+      const context = await auth.$context
+      const updated = await context.adapter.update({
+        model: "oauthClient",
+        where: [{ field: "clientId", value: client.client_id }],
+        update: { skipConsent: true, enableEndSession: true },
+      })
+      if (!updated) throw new Error("The new OAuth application could not be marked as first party")
+      return client
+    },
   }
 }
 

@@ -1,7 +1,5 @@
 "use client"
 
-import { Alert, Button, Card, CardContent, Field, HEX_COLOR, Input } from "@ezauth/ui"
-import { type FormEvent, startTransition, useActionState, useState } from "react"
 import {
   type Brand,
   colorProblem,
@@ -9,7 +7,9 @@ import {
   type Methods,
   normalizeColor,
   type Theme,
-} from "../../../../../lib/sign-in-settings"
+} from "@ezauth/tenancy/settings"
+import { Alert, Button, Card, CardContent, Field, HEX_COLOR, Input } from "@ezauth/ui"
+import { type FormEvent, startTransition, useActionState, useState } from "react"
 import { type SettingsState, saveBrandingAction } from "../../settings-actions"
 import { SignInPreview } from "./sign-in-preview"
 
