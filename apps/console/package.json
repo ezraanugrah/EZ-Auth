@@ -17,7 +17,7 @@
     "@ezauth/tenancy": "*",
     "@ezauth/ui": "*",
     "@vercel/functions": "3.12.1",
-    "better-auth": "1.7.29",
+    "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",
     "geist": "1.9.2",
     "next": "16.5.0",
