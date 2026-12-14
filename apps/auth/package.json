@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@better-auth/oauth-provider": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.30",
     "@ezauth/config": "*",
     "@ezauth/crypto": "*",
     "@ezauth/db": "*",
@@ -18,7 +18,7 @@
     "@ezauth/tenancy": "*",
     "@ezauth/ui": "*",
     "@vercel/functions": "3.12.1",
-    "better-auth": "1.7.29",
+    "better-auth": "1.7.30",
     "geist": "1.9.2",
     "next": "16.5.0",
     "pg": "8.23.1",
